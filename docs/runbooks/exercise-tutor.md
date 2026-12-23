@@ -64,10 +64,10 @@ zawiera także `servedModel`.
 Z katalogu głównego można wykonać test na przykładowym zadaniu B2:
 
 ```powershell
-corepack pnpm@11.13.0 --filter @shellty/api ai:diagnose-tutor
-corepack pnpm@11.13.0 --filter @shellty/api ai:diagnose-tutor --gap-example
-corepack pnpm@11.13.0 --filter @shellty/api ai:diagnose-tutor --provider=groq --model=openai/gpt-oss-20b
-corepack pnpm@11.13.0 --filter @shellty/api ai:diagnose-tutor --provider=gemini --model=gemini-3.5-flash-lite
+corepack pnpm@11.29.1 --filter @shellty/api ai:diagnose-tutor
+corepack pnpm@11.29.1 --filter @shellty/api ai:diagnose-tutor --gap-example
+corepack pnpm@11.29.1 --filter @shellty/api ai:diagnose-tutor --provider=groq --model=openai/gpt-oss-20b
+corepack pnpm@11.29.1 --filter @shellty/api ai:diagnose-tutor --provider=gemini --model=gemini-3.5-flash-lite
 ```
 
 Polecenie czyta konfigurację procesu oraz `apps/api/.env`, wykonuje rzeczywiste
