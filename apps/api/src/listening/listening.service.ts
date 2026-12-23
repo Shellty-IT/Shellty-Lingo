@@ -3,7 +3,7 @@ import {
   ConflictException,
   Injectable,
 } from "@nestjs/common";
-import type { CourseLanguage, InterfaceLocale } from "@shellty/api-contracts";
+import type { CourseLanguage } from "@shellty/api-contracts";
 import {
   gradeListeningChallenge,
   listeningChallengeLanguage,
@@ -11,6 +11,7 @@ import {
   type ListeningLevel,
 } from "./listening-engine";
 import { PrismaService } from "../core/prisma.service";
+import { parseLanguage, parseLocale } from "../core/request-input";
 import { ReleaseService } from "../release/release.service";
 
 @Injectable()
@@ -20,18 +21,11 @@ export class ListeningService {
     private readonly release: ReleaseService,
   ) {}
 
-  async catalog(userId: string, languageValue?: string, localeValue?: string) {
+  async catalog(userId: string, languageValue?: string, localeValue = "en") {
     await this.release.requireAvailable(userId, "listening_lab");
-    const language = this.language(languageValue);
-    const locale = this.locale(localeValue);
-    const userCourse = await this.prisma.userCourse.findUnique({
-      where: { userId_language: { userId, language } },
-    });
-    if (!userCourse)
-      throw new BadRequestException({
-        code: "USER_COURSE_NOT_FOUND",
-        message: "Course profile is not configured.",
-      });
+    const language = parseLanguage(languageValue);
+    const locale = parseLocale(localeValue);
+    const userCourse = await this.userCourse(userId, language);
     const level = this.level(userCourse.currentLevel);
     const recentAttempts = await this.prisma.learningEvent.findMany({
       where: {
@@ -87,7 +81,9 @@ export class ListeningService {
         code: "INVALID_LISTENING_ATTEMPT",
         message: "Complete the listening attempt.",
       });
-    const locale = this.locale(input.interfaceLocale);
+    const locale = parseLocale(
+      input.interfaceLocale === undefined ? "en" : input.interfaceLocale,
+    );
     const result = gradeListeningChallenge(challengeId, optionId, locale);
     if (!result)
       throw new BadRequestException({
@@ -100,14 +96,7 @@ export class ListeningService {
         code: "LISTENING_CHALLENGE_NOT_FOUND",
         message: "Unknown listening challenge.",
       });
-    const userCourse = await this.prisma.userCourse.findUnique({
-      where: { userId_language: { userId, language } },
-    });
-    if (!userCourse)
-      throw new BadRequestException({
-        code: "USER_COURSE_NOT_FOUND",
-        message: "Course profile is not configured.",
-      });
+    const userCourse = await this.userCourse(userId, language);
     const existing = await this.prisma.learningEvent.findUnique({
       where: { userId_idempotencyKey: { userId, idempotencyKey } },
     });
@@ -143,21 +132,16 @@ export class ListeningService {
     return result;
   }
 
-  private language(value?: string): CourseLanguage {
-    if (value === "en" || value === "th") return value;
-    throw new BadRequestException({
-      code: "INVALID_COURSE_LANGUAGE",
-      message: "Language must be en or th.",
+  private async userCourse(userId: string, language: CourseLanguage) {
+    const userCourse = await this.prisma.userCourse.findUnique({
+      where: { userId_language: { userId, language } },
     });
-  }
-
-  private locale(value?: string): InterfaceLocale {
-    if (value === undefined || value === "en") return "en";
-    if (value === "pl" || value === "th") return value;
-    throw new BadRequestException({
-      code: "INVALID_INTERFACE_LOCALE",
-      message: "Interface locale must be pl, en or th.",
-    });
+    if (!userCourse)
+      throw new BadRequestException({
+        code: "USER_COURSE_NOT_FOUND",
+        message: "Course profile is not configured.",
+      });
+    return userCourse;
   }
 
   private level(value: string): ListeningLevel {

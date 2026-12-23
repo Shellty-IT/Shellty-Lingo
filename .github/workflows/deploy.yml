@@ -23,18 +23,36 @@ jobs:
   deploy:
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: ${{ inputs.environment }}
     steps:
-      - name: Trigger API deployment
+      - name: Trigger Render deployments for the verified commit
         env:
-          DEPLOY_HOOK: ${{ secrets.RENDER_API_DEPLOY_HOOK }}
+          API_DEPLOY_HOOK: ${{ secrets.RENDER_API_DEPLOY_HOOK }}
+          ADMIN_DEPLOY_HOOK: ${{ secrets.RENDER_ADMIN_DEPLOY_HOOK }}
         run: |
-          test -n "$DEPLOY_HOOK"
-          curl --fail-with-body --retry 2 --request POST "$DEPLOY_HOOK"
+          test -n "$API_DEPLOY_HOOK" && test -n "$ADMIN_DEPLOY_HOOK" || {
+            echo 'Both Render deploy hooks must be configured in this GitHub environment.' >&2
+            exit 1
+          }
+          for hook in "$API_DEPLOY_HOOK" "$ADMIN_DEPLOY_HOOK"; do
+            curl --silent --show-error --fail --max-time 30 --output /dev/null \
+              --request POST --url-query "ref=$GITHUB_SHA" "$hook"
+          done
 
-      - name: Trigger admin deployment
-        env:
-          DEPLOY_HOOK: ${{ secrets.RENDER_ADMIN_DEPLOY_HOOK }}
+      - name: Verify staging API readiness and revision
+        if: inputs.environment == 'staging'
         run: |
-          test -n "$DEPLOY_HOOK"
-          curl --fail-with-body --retry 2 --request POST "$DEPLOY_HOOK"
+          for attempt in $(seq 1 48); do
+            if curl --silent --fail --max-time 5 https://shellty-lingo-api-staging.onrender.com/v1/health/ready |
+              jq -e --arg sha "$GITHUB_SHA" '
+                .status == "ok" and .database == "connected" and
+                .environment == "staging" and .version == $sha
+              ' > /dev/null; then
+              echo "Staging API is ready at $GITHUB_SHA."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo 'Staging API did not report readiness for the verified commit.' >&2
+          exit 1

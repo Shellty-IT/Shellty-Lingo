@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { LearningController } from "./learning.controller";
 
 describe("LearningController exercise tutor", () => {
-  it("delegates the authenticated learner and draft to the lesson service", async () => {
-    const lessons = {
+  it("delegates the authenticated learner and draft to the hint service", async () => {
+    const hints = {
       exerciseHint: vi.fn().mockResolvedValue({
         exerciseId: "exercise-1",
         hint: "Sprawdź szyk pytania.",
@@ -17,7 +17,8 @@ describe("LearningController exercise tutor", () => {
     const controller = new LearningController(
       {} as never,
       {} as never,
-      lessons as never,
+      {} as never,
+      hints as never,
       {} as never,
       {} as never,
       {} as never,
@@ -31,7 +32,7 @@ describe("LearningController exercise tutor", () => {
         { sub: "user-1", role: "learner" },
       ),
     ).resolves.toMatchObject({ focus: "word_order" });
-    expect(lessons.exerciseHint).toHaveBeenCalledWith(
+    expect(hints.exerciseHint).toHaveBeenCalledWith(
       "user-1",
       "session-1",
       "exercise-1",

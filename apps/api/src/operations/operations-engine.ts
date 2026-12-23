@@ -6,9 +6,11 @@ export interface ZonedClock {
 
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
-export const isValidTime = (value: string): boolean => timePattern.test(value);
+export const isValidTime = (value: unknown): boolean =>
+  typeof value === "string" && timePattern.test(value);
 
-export function isValidTimezone(value: string): boolean {
+export function isValidTimezone(value: unknown): boolean {
+  if (typeof value !== "string" || !value) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: value }).format();
     return true;
@@ -61,6 +63,7 @@ export function shouldQueueNotification(
     timezone: string;
     quietHoursStart: string;
     quietHoursEnd: string;
+    weekdays?: number[];
   },
 ): { queue: boolean; localDate: string } {
   const clock = zonedClock(now, preference.timezone);
@@ -68,9 +71,11 @@ export function shouldQueueNotification(
   const withinDeliveryWindow =
     clock.minuteOfDay >= scheduledMinute &&
     clock.minuteOfDay < scheduledMinute + 15;
+  const weekday = new Date(clock.date).getUTCDay() || 7;
   return {
     queue:
       preference.enabled &&
+      (preference.weekdays?.includes(weekday) ?? true) &&
       withinDeliveryWindow &&
       !isQuietTime(
         clock.time,

@@ -10,7 +10,7 @@
       "channel": "development",
       "env": {
         "APP_ENV": "development",
-        "EXPO_PUBLIC_API_URL": "https://shellty-lingo-api.onrender.com/v1"
+        "EXPO_PUBLIC_API_URL": "https://shellty-lingo-api-staging.onrender.com/v1"
       }
     },
     "staging": {
@@ -19,7 +19,7 @@
       "env": {
         "APP_ENV": "staging",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
-        "EXPO_PUBLIC_API_URL": "https://shellty-lingo-api.onrender.com/v1"
+        "EXPO_PUBLIC_API_URL": "https://shellty-lingo-api-staging.onrender.com/v1"
       },
       "android": {
         "buildType": "apk"
@@ -31,7 +31,7 @@
       "autoIncrement": true,
       "env": {
         "APP_ENV": "staging",
-        "EXPO_PUBLIC_API_URL": "https://shellty-lingo-api.onrender.com/v1"
+        "EXPO_PUBLIC_API_URL": "https://shellty-lingo-api-staging.onrender.com/v1"
       },
       "ios": {
         "simulator": false

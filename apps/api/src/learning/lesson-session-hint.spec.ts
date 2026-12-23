@@ -1,10 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { ExerciseTutorUnavailableError } from "../ai/ai-exercise-tutor";
 
-import {
-  hintRevealsReferenceAnswer,
-  LessonSessionService,
-} from "./lesson-session.service";
+import { hintRevealsReferenceAnswer } from "./exercise-hint-engine";
+import { ExerciseHintService } from "./exercise-hint.service";
 
 const activeSession = {
   id: "session-1",
@@ -31,6 +29,11 @@ const activeSession = {
     ],
   },
 };
+
+const billingWithinBudget = (withinBudget = true) => ({
+  assertWithinAiMessageLimit: vi.fn().mockResolvedValue(undefined),
+  withinDailyAiBudget: vi.fn().mockResolvedValue(withinBudget),
+});
 
 describe("lesson exercise tutor", () => {
   it("detects exact, misspelled and spelled-out reference answers", () => {
@@ -79,7 +82,7 @@ describe("lesson exercise tutor", () => {
       },
     };
     const learningContext = { event: vi.fn() };
-    const billing = { assertAiMessageAllowed: vi.fn() };
+    const billing = billingWithinBudget();
     const tutor = {
       hint: vi.fn().mockResolvedValue({
         result: {
@@ -91,13 +94,10 @@ describe("lesson exercise tutor", () => {
         servedBy: "groq",
       }),
     };
-    const service = new LessonSessionService(
+    const service = new ExerciseHintService(
       prisma as never,
       learningContext as never,
       billing as never,
-      {} as never,
-      null,
-      null,
       tutor as never,
     );
 
@@ -116,7 +116,10 @@ describe("lesson exercise tutor", () => {
         interfaceLocale: "pl",
       }),
     );
-    expect(billing.assertAiMessageAllowed).toHaveBeenCalledWith("user-1", true);
+    expect(billing.assertWithinAiMessageLimit).toHaveBeenCalledWith(
+      "user-1",
+      true,
+    );
     const updateInput = prisma.exerciseTutorHint.update.mock.calls[0]?.[0] as
       | {
           data: {
@@ -163,13 +166,10 @@ describe("lesson exercise tutor", () => {
         servedBy: "groq",
       }),
     };
-    const service = new LessonSessionService(
+    const service = new ExerciseHintService(
       prisma as never,
       { event: vi.fn() } as never,
-      { assertAiMessageAllowed: vi.fn() } as never,
-      {} as never,
-      null,
-      null,
+      billingWithinBudget() as never,
       tutor as never,
     );
 
@@ -208,15 +208,12 @@ describe("lesson exercise tutor", () => {
         }),
       },
     };
-    const billing = { assertAiMessageAllowed: vi.fn() };
+    const billing = billingWithinBudget();
     const tutor = { hint: vi.fn() };
-    const service = new LessonSessionService(
+    const service = new ExerciseHintService(
       prisma as never,
       { event: vi.fn() } as never,
       billing as never,
-      {} as never,
-      null,
-      null,
       tutor as never,
     );
 
@@ -228,7 +225,7 @@ describe("lesson exercise tutor", () => {
       focus: "grammar",
       dynamic: true,
     });
-    expect(billing.assertAiMessageAllowed).not.toHaveBeenCalled();
+    expect(billing.assertWithinAiMessageLimit).not.toHaveBeenCalled();
     expect(tutor.hint).not.toHaveBeenCalled();
   });
 
@@ -244,19 +241,53 @@ describe("lesson exercise tutor", () => {
         }),
       },
     };
-    const service = new LessonSessionService(
+    const service = new ExerciseHintService(
       prisma as never,
       { event: vi.fn() } as never,
-      { assertAiMessageAllowed: vi.fn() } as never,
-      {} as never,
-      null,
-      null,
+      billingWithinBudget() as never,
       null,
     );
 
     await expect(
       service.exerciseHint("user-1", "session-1", "exercise-1"),
     ).resolves.toMatchObject({ dynamic: false, focus: "grammar" });
+  });
+
+  it("stores a safe local hint without calling AI once the daily budget is spent", async () => {
+    const prisma = {
+      learningSession: { findUnique: vi.fn().mockResolvedValue(activeSession) },
+      exerciseTutorHint: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "hint-1" }),
+        update: vi.fn(),
+        deleteMany: vi.fn(),
+      },
+    };
+    const billing = billingWithinBudget(false);
+    const tutor = { hint: vi.fn() };
+    const service = new ExerciseHintService(
+      prisma as never,
+      { event: vi.fn() } as never,
+      billing as never,
+      tutor as never,
+    );
+
+    await expect(
+      service.exerciseHint("user-1", "session-1", "exercise-1"),
+    ).resolves.toMatchObject({ dynamic: false, focus: "grammar" });
+    expect(tutor.hint).not.toHaveBeenCalled();
+    expect(billing.assertWithinAiMessageLimit).toHaveBeenCalledWith(
+      "user-1",
+      true,
+    );
+    expect(prisma.exerciseTutorHint.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "ready",
+          provider: "local",
+        }) as unknown,
+      }),
+    );
   });
 
   it("stores a safe local hint when tutor models fail", async () => {
@@ -281,13 +312,10 @@ describe("lesson exercise tutor", () => {
         ]),
       ),
     };
-    const service = new LessonSessionService(
+    const service = new ExerciseHintService(
       prisma as never,
       { event: vi.fn() } as never,
-      { assertAiMessageAllowed: vi.fn() } as never,
-      {} as never,
-      null,
-      null,
+      billingWithinBudget() as never,
       tutor as never,
     );
     await expect(

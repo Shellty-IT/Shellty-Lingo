@@ -1,4 +1,5 @@
 import { File, Paths } from "expo-file-system";
+import { Platform } from "react-native";
 
 import { apiRequest, isRetryableRequestError } from "./api";
 import { readSession } from "./session";
@@ -8,13 +9,20 @@ import { AttemptFileStore } from "./attempt-file-store";
 const fileName = "shellty-pending-attempts.v2";
 const store = new AttemptFileStore({
   read: async (slot) => {
-    const file = new File(Paths.document, `${fileName}.${slot}.json`);
+    const key = `${fileName}.${slot}.json`;
+    if (Platform.OS === "web") return globalThis.sessionStorage.getItem(key);
+    const file = new File(Paths.document, key);
     return file.exists ? file.text() : null;
   },
   write: (slot, value) => {
-    const file = new File(Paths.document, `${fileName}.${slot}.json`);
-    if (!file.exists) file.create({ intermediates: true });
-    file.write(value);
+    const key = `${fileName}.${slot}.json`;
+    if (Platform.OS === "web") {
+      globalThis.sessionStorage.setItem(key, value);
+    } else {
+      const file = new File(Paths.document, key);
+      if (!file.exists) file.create({ intermediates: true });
+      file.write(value);
+    }
     return Promise.resolve();
   },
 });
@@ -56,6 +64,7 @@ export async function attemptOwner(): Promise<string> {
 
 /** A server-authorized resumed session proves ownership of old unscoped entries. */
 export async function recoverLegacyLesson(sessionId: string): Promise<void> {
+  if (Platform.OS === "web") return;
   const file = new File(Paths.document, "shellty-pending-attempts.v1.json");
   if (!file.exists) return;
   const parsed: unknown = JSON.parse(await file.text());

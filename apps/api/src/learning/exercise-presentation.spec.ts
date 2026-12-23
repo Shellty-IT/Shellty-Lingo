@@ -1,6 +1,34 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { AnswerAssessmentService } from "./answer-assessment.service";
+import { ExerciseExplanationService } from "./exercise-explanation.service";
+import { LessonPresentationService } from "./lesson-presentation.service";
 import { LessonSessionService } from "./lesson-session.service";
+
+const lessonService = (
+  prisma: object,
+  context: unknown,
+  options: {
+    assessor?: unknown;
+    translator?: unknown;
+    courseStructure?: unknown;
+  } = {},
+) => {
+  const client = {
+    translation: { findUnique: () => Promise.resolve(null) },
+    exercise: { findUnique: () => Promise.resolve(null) },
+    ...prisma,
+  } as never;
+  return new LessonSessionService(
+    client,
+    context as never,
+    {} as never,
+    (options.courseStructure ?? {}) as never,
+    new LessonPresentationService(client, options.translator as never),
+    new ExerciseExplanationService(client),
+    new AnswerAssessmentService(options.assessor as never),
+  );
+};
 
 const exercise = {
   id: "exercise",
@@ -92,16 +120,11 @@ describe("localized task presentation", () => {
       translation: { findMany: vi.fn().mockResolvedValue([]) },
       exerciseTutorHint: { findMany: vi.fn().mockResolvedValue([]) },
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      {
-        userCourse: vi
-          .fn()
-          .mockResolvedValue({ id: "user-course", currentLevel: "A1" }),
-      } as never,
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, {
+      userCourse: vi
+        .fn()
+        .mockResolvedValue({ id: "user-course", currentLevel: "A1" }),
+    });
     const result = await service.startLesson("user", "course", "lesson", {
       idempotencyKey: "ordering:display",
       interfaceLocale: "pl",
@@ -160,16 +183,11 @@ describe("localized task presentation", () => {
         },
         exerciseTutorHint: { findMany: vi.fn().mockResolvedValue([]) },
       };
-      const service = new LessonSessionService(
-        prisma as never,
-        {
-          userCourse: vi
-            .fn()
-            .mockResolvedValue({ id: "user-course", currentLevel: "A1" }),
-        } as never,
-        {} as never,
-        {} as never,
-      );
+      const service = lessonService(prisma, {
+        userCourse: vi
+          .fn()
+          .mockResolvedValue({ id: "user-course", currentLevel: "A1" }),
+      });
       const result = await service.startLesson("user", "course", "lesson", {
         idempotencyKey: "resume:key",
         interfaceLocale: locale === "en" ? "th" : "en",
@@ -210,16 +228,11 @@ describe("localized task presentation", () => {
       },
       exerciseTutorHint: { findMany: vi.fn().mockResolvedValue([]) },
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      {
-        userCourse: vi
-          .fn()
-          .mockResolvedValue({ id: "user-course", currentLevel: "A1" }),
-      } as never,
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, {
+      userCourse: vi
+        .fn()
+        .mockResolvedValue({ id: "user-course", currentLevel: "A1" }),
+    });
     const result = await service.startLesson("user", "course", "lesson", {
       idempotencyKey: "resume:key",
       interfaceLocale: "pl",
@@ -266,12 +279,7 @@ describe("localized task presentation", () => {
           callback(transaction),
         ),
       };
-      const service = new LessonSessionService(
-        prisma as never,
-        { event: events } as never,
-        {} as never,
-        {} as never,
-      );
+      const service = lessonService(prisma, { event: events });
       const answer = { selected: "a", mode };
       const result = await service.answer("user", "session", {
         exerciseId: exercise.id,
@@ -337,16 +345,11 @@ describe("localized task presentation", () => {
         translation: { findMany: vi.fn().mockResolvedValue([]) },
         exerciseTutorHint: { findMany: vi.fn().mockResolvedValue([]) },
       };
-      const service = new LessonSessionService(
-        prisma as never,
-        {
-          userCourse: vi
-            .fn()
-            .mockResolvedValue({ id: "course", currentLevel: "A1" }),
-        } as never,
-        {} as never,
-        {} as never,
-      );
+      const service = lessonService(prisma, {
+        userCourse: vi
+          .fn()
+          .mockResolvedValue({ id: "course", currentLevel: "A1" }),
+      });
       const result = await service.startLesson("user", "course", "lesson", {
         idempotencyKey: "resume:key",
       });

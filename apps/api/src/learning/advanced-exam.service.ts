@@ -9,18 +9,18 @@ import type {
 
 import { PrismaService } from "../core/prisma.service";
 import {
-  c1ExamQuestionsFor,
-  type AssessmentQuestion,
-} from "./advanced-assessment-bank";
-import {
-  LearningContext,
   idempotencyConflict,
   invalid,
-  isRecord,
   notFound,
   parseIdempotencyKey,
   parseLocale,
-} from "./learning-support";
+} from "../core/request-input";
+import { isRecord } from "../core/type-guards";
+import {
+  c1ExamQuestionsFor,
+  type AssessmentQuestion,
+} from "./advanced-assessment-bank";
+import { LearningContext } from "./learning-support";
 
 const C1_PASS_SCORE = 80;
 

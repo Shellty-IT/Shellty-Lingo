@@ -1,11 +1,7 @@
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { colors, radii, spacing, typography } from "@shellty/ui";
+import { ActivityIndicator, Text, View } from "react-native";
+import { radii, spacing, typography } from "@shellty/ui";
+import { useTheme, createThemedStyles } from "./theme";
+import { PrimaryButton } from "./primary-button";
 
 type StateKind = "loading" | "empty" | "error" | "success";
 
@@ -28,6 +24,8 @@ export function StatePanel({
   actionLabel?: string;
   onAction?: () => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <View
       accessibilityRole={kind === "error" ? "alert" : "summary"}
@@ -49,23 +47,13 @@ export function StatePanel({
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.body}>{body}</Text>
       {actionLabel && onAction ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={actionLabel}
-          onPress={onAction}
-          style={({ pressed }) => [
-            styles.action,
-            pressed && styles.actionPressed,
-          ]}
-        >
-          <Text style={styles.actionText}>{actionLabel}</Text>
-        </Pressable>
+        <PrimaryButton label={actionLabel} onPress={onAction} />
       ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => ({
   root: {
     alignItems: "center",
     gap: spacing[2],
@@ -97,9 +85,9 @@ const styles = StyleSheet.create({
   errorGlyph: { backgroundColor: colors.surfaceRose },
   successGlyph: { backgroundColor: colors.actionSupport },
   glyphText: { ...typography.heading },
-  emptyGlyphText: { color: colors.actionPrimary },
+  emptyGlyphText: { color: colors.textAction },
   errorGlyphText: { color: colors.error },
-  successGlyphText: { color: colors.textInverse },
+  successGlyphText: { color: colors.textOnStatus },
   title: {
     ...typography.title,
     color: colors.textPrimary,
@@ -112,20 +100,4 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: "center",
   },
-  action: {
-    minHeight: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    alignSelf: "stretch",
-    marginTop: spacing[2],
-    paddingHorizontal: spacing[4],
-    borderRadius: radii.lg,
-    backgroundColor: colors.actionPrimary,
-  },
-  actionPressed: { opacity: 0.8 },
-  actionText: {
-    ...typography.title,
-    color: colors.textInverse,
-    textAlign: "center",
-  },
-});
+}));

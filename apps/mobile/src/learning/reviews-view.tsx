@@ -6,7 +6,6 @@ import type {
   ReviewRating,
 } from "@shellty/api-contracts";
 import type { Locale, TranslationMap } from "@shellty/i18n";
-import { colors } from "@shellty/ui";
 
 import { speak, stopSpeech } from "../speech";
 import { SpeechRateControl, type SpeechRate } from "../ui/speech-rate-control";
@@ -18,7 +17,8 @@ import {
   reviewAnswerReady,
   reviewRatingsForAnswer,
 } from "./review-presentation";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
+import { useTheme } from "../ui/theme";
 
 export function ReviewsView({
   reviews,
@@ -53,6 +53,8 @@ export function ReviewsView({
   batchSize?: 5 | 10;
   onNextBatch?: (size: 5 | 10) => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const current = reviews[0];
   const currentAudioPrompt = current?.audioPrompt;
   const [selected, setSelected] = useState<string[]>([]);
@@ -504,6 +506,7 @@ export function ReviewsView({
               ) : null}
             </>
           ) : null}
+          <PrimaryButton label={copy.backToLearning} onPress={onClose} />
         </View>
       )}
     </View>

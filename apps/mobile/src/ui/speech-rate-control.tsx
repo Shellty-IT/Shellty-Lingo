@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { colors, radii, spacing, typography } from "@shellty/ui";
+import { Pressable, Text, View } from "react-native";
+import { radii, spacing, typography } from "@shellty/ui";
+import { createThemedStyles } from "./theme";
 
 export const speechRates = [0.3, 0.5, 0.7, 1] as const;
 export type SpeechRate = (typeof speechRates)[number];
@@ -13,6 +14,7 @@ export function SpeechRateControl({
   onChange: (value: SpeechRate) => void;
   disabled?: boolean;
 }) {
+  const styles = useStyles();
   return (
     <View accessibilityRole="radiogroup" style={styles.row}>
       {speechRates.map((rate) => {
@@ -42,7 +44,7 @@ export function SpeechRateControl({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => ({
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -71,4 +73,4 @@ const styles = StyleSheet.create({
   },
   labelSelected: { color: colors.textInverse },
   disabled: { opacity: 0.45 },
-});
+}));

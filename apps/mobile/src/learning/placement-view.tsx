@@ -6,7 +6,7 @@ import type { TranslationMap } from "@shellty/i18n";
 import { speak } from "../speech";
 import { SpeechRateControl, type SpeechRate } from "../ui/speech-rate-control";
 import { PrimaryButton, SmallButton } from "./shared";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
 
 export function PlacementView({
   placement,
@@ -33,6 +33,7 @@ export function PlacementView({
   badge?: string;
   disabled?: boolean;
 }) {
+  const styles = useStyles();
   const [speechRate, setSpeechRate] = useState<SpeechRate>(1);
   const question = placement.questions[index];
   if (!question) return null;

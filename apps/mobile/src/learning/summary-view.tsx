@@ -1,38 +1,55 @@
 import { Text, View } from "react-native";
 import { useState } from "react";
 import type { TranslationMap } from "@shellty/i18n";
+import type { LessonCompletionResult } from "@shellty/api-contracts";
+import { CorrectionPractice } from "./correction-practice";
 
 import { PrimaryButton, SmallButton } from "./shared";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
+import { MajaPortrait } from "../ui/learning-illustrations";
 
 export function SummaryView({
+  token,
   summary,
   lessonTitle,
+  lessonGoal,
   exerciseCount,
   copy,
   onContinue,
+  onNextLesson,
+  onOpenReviews,
+  onPractice,
   onComfort,
 }: {
+  token?: string;
   summary: {
     score: number;
     dueReviews: number;
     unresolvedCount?: number;
     independentlyCorrect?: number;
+    xpEarned?: number;
+    corrections?: LessonCompletionResult["corrections"];
   };
   lessonTitle: string;
+  lessonGoal?: string;
   exerciseCount: number;
   copy: TranslationMap;
   onContinue: () => void;
+  onNextLesson?: () => void;
+  onOpenReviews?: () => void;
+  onPractice?: () => void;
   onComfort?: (rating: number) => void;
 }) {
+  const styles = useStyles();
   const [rated, setRated] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
+  const correction = summary.corrections?.find((item) => item.canCorrect);
   return (
     <View style={styles.summary}>
-      <Text style={styles.celebration} accessible={false}>
-        ✦
-      </Text>
+      <MajaPortrait scene="summary" width={96} />
       <Text style={styles.badge}>{copy.lessonComplete}</Text>
       <Text style={styles.summaryTitle}>{lessonTitle}</Text>
+      {lessonGoal ? <Text style={styles.detail}>{lessonGoal}</Text> : null}
       <View style={styles.summaryCircle}>
         <Text style={styles.summaryScore}>
           {summary.unresolvedCount === exerciseCount
@@ -69,6 +86,24 @@ export function SummaryView({
           )}
         </Text>
       ) : null}
+      {summary.corrections?.map((item) => (
+        <View key={item.attemptId} style={styles.options}>
+          <Text style={styles.optionTitle}>{item.prompt}</Text>
+          <Text style={styles.detail}>{item.explanation}</Text>
+        </View>
+      ))}
+      {token && correction ? (
+        <CorrectionPractice
+          key={correction.attemptId}
+          token={token}
+          attemptId={correction.attemptId}
+          copy={copy}
+          onBusy={setCorrecting}
+        />
+      ) : null}
+      {summary.xpEarned ? (
+        <Text style={styles.detail}>+{summary.xpEarned} XP</Text>
+      ) : null}
       {onComfort ? (
         <View style={styles.options}>
           <Text style={styles.detail}>
@@ -90,7 +125,31 @@ export function SummaryView({
           ) : null}
         </View>
       ) : null}
-      <PrimaryButton label={copy.backToLearning} onPress={onContinue} />
+      {summary.dueReviews > 0 && onOpenReviews ? (
+        <PrimaryButton
+          label={copy.reviews}
+          onPress={onOpenReviews}
+          disabled={correcting}
+        />
+      ) : onNextLesson ? (
+        <PrimaryButton
+          label={copy.continueLesson}
+          onPress={onNextLesson}
+          disabled={correcting}
+        />
+      ) : null}
+      <SmallButton
+        label={copy.backToLearning}
+        onPress={onContinue}
+        disabled={correcting}
+      />
+      {onPractice ? (
+        <SmallButton
+          label={copy.practice}
+          onPress={onPractice}
+          disabled={correcting}
+        />
+      ) : null}
     </View>
   );
 }

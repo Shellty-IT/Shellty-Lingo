@@ -14,10 +14,11 @@ import { getCopy, type Locale } from "@shellty/i18n";
 
 import { ChatTab } from "./home/chat-tab";
 import { LearnTab } from "./home/learn-tab";
+import type { CoursePathMode } from "./learning/course-path";
 import { NavBar } from "./home/nav-bar";
 import { ProfileTab } from "./home/profile-tab";
 import { ProgressTab } from "./home/progress-tab";
-import { styles } from "./home/styles";
+import { useStyles } from "./home/styles";
 import { ThaiTab } from "./home/thai-tab";
 import { TodayTab } from "./home/today-tab";
 import type { Tab } from "./home/types";
@@ -25,9 +26,15 @@ import { useReleaseConfig, sendTelemetry } from "./queries/release";
 import { ListeningLab } from "./listening-lab";
 import type { LearningIntent } from "./learning-intent";
 import { CourseSwitcher } from "./ui/course-switcher";
+import {
+  revokeLearningPush,
+  watchLearningPush,
+  type LearningPushTarget,
+} from "./learning-push";
 
 export function ProductHome({
   token,
+  userId,
   locale,
   language,
   displayName,
@@ -36,6 +43,7 @@ export function ProductHome({
   onSignOut,
 }: {
   token: string;
+  userId: string;
   locale: Locale;
   language: CourseLanguage;
   displayName: string;
@@ -43,8 +51,12 @@ export function ProductHome({
   onCourseChange: (language: CourseLanguage) => Promise<void>;
   onSignOut: () => void;
 }) {
+  const styles = useStyles();
   const copy = useMemo(() => getCopy(locale), [locale]);
   const [tab, setTab] = useState<Tab>("today");
+  const [pathMode, setPathMode] = useState<CoursePathMode>("map");
+  const [practiceLesson, setPracticeLesson] = useState<string>();
+  const [pushTarget, setPushTarget] = useState<LearningPushTarget>();
   const [actionError, setActionError] = useState<string | null>(null);
   const [courseSwitching, setCourseSwitching] = useState(false);
   const [learningIntent, setLearningIntent] = useState<LearningIntent | null>(
@@ -85,7 +97,43 @@ export function ProductHome({
     releaseQuery.data?.flags.find((flag) => flag.key === "ai_conversations")
       ?.available === true;
 
-  const showTab = (next: Tab) => setTab(next);
+  useEffect(() => watchLearningPush(userId, setPushTarget), [userId]);
+  useEffect(() => {
+    if (!pushTarget || courseSwitching || learningFocused || practiceFocused)
+      return;
+    setPushTarget(undefined);
+    setCourseSwitching(true);
+    void (async () => {
+      try {
+        if (pushTarget.language !== language)
+          await onCourseChange(pushTarget.language);
+        setPracticeLesson(undefined);
+        setLearningIntent(
+          pushTarget.action === "reviews"
+            ? { requestId: `learning-reminder:${Date.now()}`, kind: "reviews" }
+            : null,
+        );
+        setTab(pushTarget.action === "reviews" ? "learn" : "today");
+      } catch {
+        setActionError(copy.courseSwitchError);
+      } finally {
+        setCourseSwitching(false);
+      }
+    })();
+  }, [
+    copy.courseSwitchError,
+    courseSwitching,
+    language,
+    learningFocused,
+    onCourseChange,
+    practiceFocused,
+    pushTarget,
+  ]);
+
+  const showTab = (next: Tab) => {
+    if (next === "chat") setPracticeLesson(undefined);
+    setTab(next);
+  };
   const openThai = () => setTab("thai");
   const measureAnswerInput = useCallback(() => {
     const input = focusedInput.current;
@@ -129,7 +177,7 @@ export function ProductHome({
   }, [measureAnswerInput]);
   const globalTab = tab !== "thai" && tab !== "listening";
   const titleByTab: Partial<Record<Tab, string>> = {
-    today: copy.homeTitle,
+    today: copy.today,
     learn: copy.learn,
     chat: copy.practice,
     progress: copy.progress,
@@ -142,8 +190,10 @@ export function ProductHome({
     try {
       await onCourseChange(next);
       setLearningIntent(null);
+      setPracticeLesson(undefined);
       setLearningFocused(false);
-      setTab("today");
+      if (tab === "learn") resetExerciseViewport();
+      else setTab("today");
     } catch {
       setActionError(copy.courseSwitchError);
     } finally {
@@ -173,7 +223,12 @@ export function ProductHome({
         !learningFocused &&
         !practiceFocused ? (
           <View style={styles.screenHeader}>
-            <Text style={styles.screenTitle}>{titleByTab[tab]}</Text>
+            <View style={styles.screenHeading}>
+              <Text style={styles.screenBrand}>Shellty Lingo</Text>
+              <Text accessibilityRole="header" style={styles.screenTitle}>
+                {titleByTab[tab]}
+              </Text>
+            </View>
             <CourseSwitcher
               language={language}
               copy={copy}
@@ -215,13 +270,24 @@ export function ProductHome({
         ) : null}
         {tab === "learn" ? (
           <LearnTab
+            key={language}
             token={token}
             locale={locale}
             language={language}
+            pathMode={pathMode}
+            onPathModeChange={setPathMode}
             copy={copy}
             listeningAvailable={listeningAvailable}
             onOpenThai={openThai}
             onOpenListening={() => setTab("listening")}
+            onPractice={
+              aiAvailable
+                ? (sessionId) => {
+                    setPracticeLesson(sessionId);
+                    setTab("chat");
+                  }
+                : undefined
+            }
             initialIntent={learningIntent}
             onIntentHandled={() => setLearningIntent(null)}
             onFocusedChange={setLearningFocused}
@@ -249,6 +315,15 @@ export function ProductHome({
         ) : null}
         {tab === "chat" ? (
           <ChatTab
+            key={language}
+            lessonSessionId={practiceLesson}
+            onOpenReviews={() => {
+              setLearningIntent({
+                requestId: `conversation-reviews:${Date.now()}`,
+                kind: "reviews",
+              });
+              setTab("learn");
+            }}
             token={token}
             locale={locale}
             language={language}
@@ -270,12 +345,17 @@ export function ProductHome({
         {tab === "profile" ? (
           <ProfileTab
             token={token}
+            userId={userId}
             language={language}
             locale={locale}
             copy={copy}
             displayName={displayName}
             email={email}
-            onSignOut={onSignOut}
+            onSignOut={() =>
+              void revokeLearningPush(token)
+                .catch(() => undefined)
+                .finally(onSignOut)
+            }
             onActionError={() => setActionError(copy.noData)}
           />
         ) : null}

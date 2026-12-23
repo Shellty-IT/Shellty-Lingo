@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import type {
   ConversationScenario,
   ConversationSessionResponse,
@@ -14,6 +19,12 @@ import type {
 } from "@shellty/api-contracts";
 
 import { apiRequest } from "../api";
+
+export function invalidateActivity(client: QueryClient, token: string) {
+  void client.invalidateQueries({ queryKey: ["growth", "today", token] });
+  void client.invalidateQueries({ queryKey: ["growth", "progress", token] });
+  void client.invalidateQueries({ queryKey: ["operations", "privacy", token] });
+}
 
 export function useTodayPlan(
   token: string,
@@ -42,6 +53,22 @@ export function useProgress(
         `/growth/progress?language=${language}&locale=${locale}`,
         { token },
       ),
+  });
+}
+
+export function useUpdateWeeklyGoal(token: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { language: CourseLanguage; days: number }) =>
+      apiRequest<{ weeklyGoalDays: number }>("/growth/weekly-goal", {
+        method: "PATCH",
+        token,
+        body: input,
+      }),
+    onSuccess: (_result, input) =>
+      queryClient.invalidateQueries({
+        queryKey: ["growth", "progress", token, input.language],
+      }),
   });
 }
 
@@ -120,6 +147,7 @@ export function useStartConversation(token: string) {
       scenarioId: string;
       correctionMode: CorrectionMode;
       idempotencyKey: string;
+      lessonSessionId?: string;
     }) =>
       apiRequest<ConversationSessionResponse>("/growth/conversations", {
         method: "POST",
@@ -166,12 +194,14 @@ export function useSendVoiceMessage(token: string, conversationId: string) {
 }
 
 export function useCompleteConversation(token: string, conversationId: string) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (locale: InterfaceLocale) =>
       apiRequest<ConversationSummary>(
         `/growth/conversations/${conversationId}/complete`,
         { method: "POST", token, body: { locale } },
       ),
+    onSuccess: () => invalidateActivity(queryClient, token),
   });
 }
 

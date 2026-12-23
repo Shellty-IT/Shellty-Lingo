@@ -3,6 +3,11 @@ import type { CourseLanguage } from "@shellty/api-contracts";
 import type { ApiEnvironment } from "@shellty/config";
 
 import { assertAiHttpResponse, fetchWithTimeout, withRetry } from "./ai-http";
+import {
+  configuredAiProviders,
+  requestGemini,
+  type AiModelConfig,
+} from "./ai-model-client";
 
 export const SPEECH_AI_PROVIDER = Symbol("SPEECH_AI_PROVIDER");
 
@@ -38,64 +43,32 @@ const validTranscript = (value: unknown): string => {
 class GeminiSpeechProvider implements SpeechProvider {
   readonly name = "gemini-speech";
 
-  constructor(
-    private readonly config: {
-      apiKey: string;
-      model: string;
-      timeoutMs: number;
-      maxRetries: number;
-    },
-  ) {}
+  constructor(private readonly config: AiModelConfig) {}
 
   transcribe(
     request: SpeechTranscriptionRequest,
   ): Promise<SpeechTranscription> {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.config.model)}:generateContent`;
     return withRetry(async () => {
-      const response = await fetchWithTimeout(
-        url,
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            accept: "application/json",
-            "x-goog-api-key": this.config.apiKey,
-          },
-          body: JSON.stringify({
-            contents: [
+      const reply = await requestGemini(this.config, "Gemini speech", {
+        contents: [
+          {
+            role: "user",
+            parts: [
               {
-                role: "user",
-                parts: [
-                  {
-                    text: `Transcribe this ${request.language === "th" ? "Thai" : "English"} learner recording exactly. Return only the transcript, without commentary.`,
-                  },
-                  {
-                    inlineData: {
-                      mimeType: request.mimeType,
-                      data: request.audioBase64,
-                    },
-                  },
-                ],
+                text: `Transcribe this ${request.language === "th" ? "Thai" : "English"} learner recording exactly. Return only the transcript, without commentary.`,
+              },
+              {
+                inlineData: {
+                  mimeType: request.mimeType,
+                  data: request.audioBase64,
+                },
               },
             ],
-            generationConfig: { maxOutputTokens: 300 },
-          }),
-        },
-        this.config.timeoutMs,
-      );
-      assertAiHttpResponse(response, "Gemini speech");
-      const body = (await response.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
-        }>;
-      };
-      return {
-        text: validTranscript(
-          body.candidates?.[0]?.content?.parts
-            ?.map((part) => part.text ?? "")
-            .join(""),
-        ),
-      };
+          },
+        ],
+        generationConfig: { maxOutputTokens: 300 },
+      });
+      return { text: validTranscript(reply.content) };
     }, this.config.maxRetries);
   }
 }
@@ -103,14 +76,7 @@ class GeminiSpeechProvider implements SpeechProvider {
 class GroqSpeechProvider implements SpeechProvider {
   readonly name = "groq-speech";
 
-  constructor(
-    private readonly config: {
-      apiKey: string;
-      model: string;
-      timeoutMs: number;
-      maxRetries: number;
-    },
-  ) {}
+  constructor(private readonly config: AiModelConfig) {}
 
   transcribe(
     request: SpeechTranscriptionRequest,
@@ -199,29 +165,17 @@ export class CompositeSpeechProvider implements SpeechProvider {
 
 export const createSpeechProvider = (
   environment: ApiEnvironment,
-): CompositeSpeechProvider => {
-  const providers: SpeechProvider[] = [];
-  const shared = {
-    timeoutMs: environment.AI_REQUEST_TIMEOUT_MS,
-    maxRetries: environment.AI_MAX_RETRIES,
-  };
-  for (const name of environment.AI_PROVIDER_ORDER) {
-    if (name === "gemini" && environment.GEMINI_API_KEY)
-      providers.push(
-        new GeminiSpeechProvider({
-          apiKey: environment.GEMINI_API_KEY,
-          model: environment.GEMINI_SPEECH_MODEL,
-          ...shared,
-        }),
-      );
-    if (name === "groq" && environment.GROQ_API_KEY)
-      providers.push(
-        new GroqSpeechProvider({
-          apiKey: environment.GROQ_API_KEY,
-          model: environment.GROQ_SPEECH_MODEL,
-          ...shared,
-        }),
-      );
-  }
-  return new CompositeSpeechProvider(providers);
-};
+): CompositeSpeechProvider =>
+  new CompositeSpeechProvider(
+    configuredAiProviders(environment).map(({ name, config }) =>
+      name === "gemini"
+        ? new GeminiSpeechProvider({
+            ...config,
+            model: environment.GEMINI_SPEECH_MODEL,
+          })
+        : new GroqSpeechProvider({
+            ...config,
+            model: environment.GROQ_SPEECH_MODEL,
+          }),
+    ),
+  );

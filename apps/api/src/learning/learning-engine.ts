@@ -1247,11 +1247,3 @@ export function scheduleReview(
     dueAt: new Date(now.getTime() + intervalMinutes * 60_000),
   };
 }
-
-export function learnerDayKey(
-  instant: Date,
-  timezoneOffsetMinutes: number,
-): string {
-  const local = new Date(instant.getTime() + timezoneOffsetMinutes * 60_000);
-  return local.toISOString().slice(0, 10);
-}

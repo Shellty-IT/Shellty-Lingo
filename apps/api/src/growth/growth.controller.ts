@@ -12,6 +12,7 @@ import {
 import { ApiTags } from "@nestjs/swagger";
 
 import type { TokenPayload } from "../auth/auth.service";
+import { ConversationService } from "./conversation.service";
 import { GrowthService } from "./growth.service";
 import { AccessGuard, CurrentUser } from "../auth/security.guards";
 
@@ -19,7 +20,10 @@ import { AccessGuard, CurrentUser } from "../auth/security.guards";
 @Controller("growth")
 @UseGuards(AccessGuard)
 export class GrowthController {
-  constructor(private readonly growth: GrowthService) {}
+  constructor(
+    private readonly growth: GrowthService,
+    private readonly conversations: ConversationService,
+  ) {}
 
   @Get("today")
   today(
@@ -47,6 +51,14 @@ export class GrowthController {
     return this.growth.thaiPath(user.sub, locale);
   }
 
+  @Patch("weekly-goal")
+  weeklyGoal(
+    @CurrentUser() user: TokenPayload,
+    @Body() body: { language?: unknown; days?: unknown },
+  ) {
+    return this.growth.updateWeeklyGoal(user.sub, body.language, body.days);
+  }
+
   @Patch("thai/transliteration")
   transliteration(
     @Body() body: { enabled?: boolean },
@@ -65,7 +77,7 @@ export class GrowthController {
     @Query("language") language: string | undefined,
     @CurrentUser() user: TokenPayload,
   ) {
-    return this.growth.listScenarios(user.sub, language);
+    return this.conversations.listScenarios(user.sub, language);
   }
 
   @Post("conversations")
@@ -76,15 +88,16 @@ export class GrowthController {
       scenarioId?: string;
       correctionMode?: string;
       idempotencyKey?: string;
+      lessonSessionId?: string;
     },
     @CurrentUser() user: TokenPayload,
   ) {
-    return this.growth.startConversation(user.sub, body);
+    return this.conversations.startConversation(user.sub, body);
   }
 
   @Get("conversations/:id")
   conversation(@Param("id") id: string, @CurrentUser() user: TokenPayload) {
-    return this.growth.conversation(user.sub, id);
+    return this.conversations.conversation(user.sub, id);
   }
 
   @Post("conversations/:id/messages")
@@ -93,7 +106,7 @@ export class GrowthController {
     @Body() body: { text?: string; idempotencyKey?: string },
     @CurrentUser() user: TokenPayload,
   ) {
-    return this.growth.sendMessage(user.sub, id, body);
+    return this.conversations.sendMessage(user.sub, id, body);
   }
 
   @Post("conversations/:id/voice")
@@ -107,7 +120,7 @@ export class GrowthController {
     },
     @CurrentUser() user: TokenPayload,
   ) {
-    return this.growth.sendVoiceMessage(user.sub, id, body);
+    return this.conversations.sendVoiceMessage(user.sub, id, body);
   }
 
   @Post("conversations/:id/complete")
@@ -116,7 +129,16 @@ export class GrowthController {
     @CurrentUser() user: TokenPayload,
     @Body() body: { locale?: string } = {},
   ) {
-    return this.growth.completeConversation(user.sub, id, body.locale);
+    return this.conversations.completeConversation(user.sub, id, body.locale);
+  }
+
+  @Post("conversations/:id/corrections/:index/save")
+  saveCorrection(
+    @Param("id") id: string,
+    @Param("index") index: string,
+    @CurrentUser() user: TokenPayload,
+  ) {
+    return this.conversations.saveConversationCorrection(user.sub, id, index);
   }
 
   @Post("conversations/:id/reports")
@@ -125,6 +147,6 @@ export class GrowthController {
     @Body() body: { reason?: string; details?: string },
     @CurrentUser() user: TokenPayload,
   ) {
-    return this.growth.reportConversation(user.sub, id, body);
+    return this.conversations.reportConversation(user.sub, id, body);
   }
 }

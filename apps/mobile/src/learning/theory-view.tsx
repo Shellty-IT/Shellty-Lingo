@@ -6,7 +6,8 @@ import type {
   LearningDashboard,
 } from "@shellty/api-contracts";
 import type { TranslationMap } from "@shellty/i18n";
-import { colors } from "@shellty/ui";
+import { useTheme } from "../ui/theme";
+import { MajaPortrait } from "../ui/learning-illustrations";
 import { PrimaryButton, SmallButton } from "./shared";
 import {
   theoryCategories,
@@ -14,7 +15,11 @@ import {
   type TheoryCategory,
   type TheoryLevel,
 } from "./theory-content";
-import { categoryTones, theoryStyles as s, theoryTones } from "./theory-styles";
+import {
+  getCategoryTones,
+  getTheoryTones,
+  useTheoryStyles,
+} from "./theory-styles";
 
 type ReadingTone = "knowledge" | "structure" | "examples" | "pitfalls";
 
@@ -29,7 +34,9 @@ function ReadingSection({
   title: string;
   children: ReactNode;
 }) {
-  const color = theoryTones[tone];
+  const s = useTheoryStyles();
+  const { colors } = useTheme();
+  const color = getTheoryTones(colors)[tone];
   return (
     <View
       style={[
@@ -75,6 +82,10 @@ export function TheoryView({
   onTopicChange?: () => void;
   disabled: boolean;
 }) {
+  const s = useTheoryStyles();
+  const { colors } = useTheme();
+  const theoryTones = getTheoryTones(colors);
+  const categoryTones = getCategoryTones(theoryTones);
   const available = theoryLessons.filter(
     (lesson) => lesson.language === language,
   );
@@ -174,9 +185,17 @@ export function TheoryView({
         <Text accessibilityRole="header" style={s.title}>
           {lesson ? lesson.title[locale] : copy.categoryTheory}
         </Text>
-        <Text style={s.subtitle}>
-          {lesson ? lesson.introduction[locale] : copy.theoryDescription}
-        </Text>
+        {lesson ? (
+          <Text style={s.subtitle}>{lesson.introduction[locale]}</Text>
+        ) : (
+          <View style={s.guideRow}>
+            <MajaPortrait scene="teacher" width={64} />
+            <View style={[s.flex, s.header]}>
+              <Text style={s.heading}>Maja</Text>
+              <Text style={s.subtitle}>{copy.theoryDescription}</Text>
+            </View>
+          </View>
+        )}
       </View>
       {lesson ? (
         <>

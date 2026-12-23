@@ -80,7 +80,7 @@ export function assertAiResult(value: AiTurnResult): AiTurnResult {
   return value;
 }
 
-const normalizedCorrectionText = (value: string): string =>
+export const normalizedCorrectionText = (value: string): string =>
   value.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
 
 const englishCorrection = (learnerText: string): AiTurnResult["correction"] => {

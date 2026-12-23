@@ -14,6 +14,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { isRetryableRequestError } from "../src/api";
 import { useAutomaticUpdates } from "../src/automatic-updates";
 import { Sentry } from "../src/observability";
+import { ThemeProvider } from "../src/ui/theme";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -54,4 +55,12 @@ function RootLayout() {
   );
 }
 
-export default Sentry.wrap(RootLayout);
+function ThemedRootLayout() {
+  return (
+    <ThemeProvider>
+      <RootLayout />
+    </ThemeProvider>
+  );
+}
+
+export default Sentry.wrap(ThemedRootLayout);

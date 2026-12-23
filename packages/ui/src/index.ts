@@ -10,7 +10,11 @@ const lightColors = {
   // default: on some Android skins it renders nearly white on a white field.
   textPlaceholder: "#5F7188",
   textInverse: "#FFFFFF",
+  textOnPrimary: "#FFFFFF",
+  textAction: "#1858BE",
+  textOnStatus: "#FFFFFF",
   actionPrimary: "#1F6FEB",
+  actionPrimaryEdge: "#154CA5",
   actionSupport: "#0D8F85",
   accentCoral: "#E76F3E",
   borderDefault: "#DCE5F0",
@@ -18,6 +22,14 @@ const lightColors = {
   warning: "#8B5B00",
   success: "#08796E",
   focus: "#FFB020",
+  brandPanel: "#0A1428",
+  brandPanelBorder: "#29496D",
+  brandPanelText: "#F1F5F9",
+  brandPanelMuted: "#B7C9E1",
+  brandCyan: "#0CC0FF",
+  brandViolet: "#7B5CFF",
+  surfaceViolet: "#F0EAFE",
+  textViolet: "#6540A4",
 
   // Soft tint surfaces (light theme). Named by role so a dark theme can remap
   // them in one place instead of hunting hex literals across screens.
@@ -63,7 +75,11 @@ export const darkColors = {
   textSecondary: "#C4D0DF",
   textPlaceholder: "#AAB8CA",
   textInverse: "#07111F",
+  textOnPrimary: "#08162B",
+  textAction: "#9AC4FF",
+  textOnStatus: "#08162B",
   actionPrimary: "#6EA8FF",
+  actionPrimaryEdge: "#3A71BB",
   actionSupport: "#5DD4C8",
   accentCoral: "#FF936C",
   borderDefault: "#40516A",
@@ -71,6 +87,14 @@ export const darkColors = {
   warning: "#FFD27A",
   success: "#63D8C8",
   focus: "#FFD166",
+  brandPanel: "#0D1C34",
+  brandPanelBorder: "#385B84",
+  brandPanelText: "#F1F5F9",
+  brandPanelMuted: "#B7C9E1",
+  brandCyan: "#6DDCFF",
+  brandViolet: "#A893FF",
+  surfaceViolet: "#2F244C",
+  textViolet: "#D5BEFF",
   surfaceTeal: "#123A3A",
   surfaceBlue: "#142B4D",
   surfaceBlueRaised: "#1A3358",
@@ -101,12 +125,19 @@ export const highContrastColors = {
   textSecondary: "#243247",
   textPlaceholder: "#35455C",
   actionPrimary: "#004DBA",
+  textAction: "#003C99",
+  actionPrimaryEdge: "#002661",
   actionSupport: "#006B63",
   borderDefault: "#66758A",
   error: "#930000",
   warning: "#704600",
   success: "#00665D",
   focus: "#A54300",
+  brandPanel: "#07111F",
+  brandPanelBorder: "#FFFFFF",
+  brandPanelMuted: "#FFFFFF",
+  brandCyan: "#8AE5FF",
+  brandViolet: "#C4B2FF",
 } as const satisfies ColorTokens;
 
 /** The existing export remains the light palette until screen-level migration is complete. */
@@ -160,5 +191,3 @@ export const typography = {
   },
   thai: { fontFamily: "NotoSansThai_500Medium", fontSize: 17, lineHeight: 28 },
 } as const;
-
-export const minimumTouchTarget = { ios: 44, android: 48 } as const;

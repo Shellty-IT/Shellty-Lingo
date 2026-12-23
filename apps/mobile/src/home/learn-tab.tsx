@@ -5,12 +5,16 @@ import type { Locale, TranslationMap } from "@shellty/i18n";
 
 import type { LearningIntent } from "../learning-intent";
 import { LearningFlow } from "../learning-flow";
-import { styles } from "./styles";
+import type { CoursePathMode } from "../learning/course-path";
+import { useStyles } from "./styles";
+import { ExercisePet } from "../ui/learning-illustrations";
 
 export function LearnTab({
   token,
   locale,
   language,
+  pathMode,
+  onPathModeChange,
   copy,
   listeningAvailable,
   onOpenThai,
@@ -20,10 +24,13 @@ export function LearnTab({
   onFocusedChange,
   onAnswerFocus,
   onExerciseChange,
+  onPractice,
 }: {
   token: string;
   locale: Locale;
   language: CourseLanguage;
+  pathMode: CoursePathMode;
+  onPathModeChange: (mode: CoursePathMode) => void;
   copy: TranslationMap;
   listeningAvailable: boolean;
   onOpenThai: () => void;
@@ -33,7 +40,9 @@ export function LearnTab({
   onFocusedChange: (focused: boolean) => void;
   onAnswerFocus: (input?: TextInput | null) => void;
   onExerciseChange?: () => void;
+  onPractice?: (sessionId: string) => void;
 }) {
+  const styles = useStyles();
   const [focused, setFocused] = useState(false);
   const handleFocusedChange = useCallback(
     (next: boolean) => {
@@ -67,9 +76,7 @@ export function LearnTab({
           style={styles.listeningBanner}
           onPress={onOpenListening}
         >
-          <View style={styles.listeningIcon}>
-            <Text style={styles.listeningIconText}>▶</Text>
-          </View>
+          <ExercisePet name="Echo" size={54} />
           <View style={styles.grow}>
             <Text style={styles.cardTitle}>{copy.listening}</Text>
             <Text style={styles.cardDetail}>{copy.listeningBody}</Text>
@@ -81,11 +88,14 @@ export function LearnTab({
         token={token}
         locale={locale}
         preferredLanguage={language}
+        pathMode={pathMode}
+        onPathModeChange={onPathModeChange}
         initialIntent={initialIntent}
         onIntentHandled={onIntentHandled}
         onFocusedChange={handleFocusedChange}
         onAnswerFocus={onAnswerFocus}
         onExerciseChange={onExerciseChange}
+        onPractice={onPractice}
       />
     </View>
   );

@@ -2,7 +2,6 @@ import { useRef } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import type { LearnerExercise } from "@shellty/api-contracts";
 import type { TranslationMap } from "@shellty/i18n";
-import { colors } from "@shellty/ui";
 import {
   optionMark,
   orderingOptionText,
@@ -10,7 +9,8 @@ import {
   type AnswerMark,
 } from "./lesson-presentation";
 import { SmallButton } from "./shared";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
+import { useTheme } from "../ui/theme";
 
 type Props = {
   exercise: LearnerExercise;
@@ -36,7 +36,7 @@ const markText = (mark: AnswerMark, copy: TranslationMap) =>
       : mark === "expected"
         ? `✓ ${copy.optionExpected}`
         : "";
-const markStyle = (mark: AnswerMark) =>
+const markStyle = (mark: AnswerMark, styles: ReturnType<typeof useStyles>) =>
   mark === "incorrect"
     ? styles.optionRejected
     : mark
@@ -51,6 +51,7 @@ function ChoiceAnswer({
   selected,
   onSelected,
 }: Props) {
+  const styles = useStyles();
   const multiple = exercise.type === "multiple_choice";
   return (
     <View style={styles.options}>
@@ -83,7 +84,7 @@ function ChoiceAnswer({
             style={[
               styles.option,
               checked && styles.optionSelected,
-              markStyle(mark),
+              markStyle(mark, styles),
             ]}
           >
             <Text style={styles.optionTitle}>
@@ -101,6 +102,7 @@ function ChoiceAnswer({
 }
 
 function OrderingAnswer(props: Props) {
+  const styles = useStyles();
   const { exercise, copy, locked, expected, selected, onSelected } = props;
   const options = exercise.options ?? [];
   const move = (index: number, offset: number) => {
@@ -126,7 +128,7 @@ function OrderingAnswer(props: Props) {
           String(index + 1),
         );
         return (
-          <View key={id} style={[styles.option, markStyle(mark)]}>
+          <View key={id} style={[styles.option, markStyle(mark, styles)]}>
             <Text
               accessibilityLabel={`${position}, ${text}${mark ? `, ${markText(mark, copy)}` : ""}`}
               style={styles.optionTitle}
@@ -186,6 +188,7 @@ function MatchingAnswer({
   activeLeft,
   onActiveLeft,
 }: Props) {
+  const styles = useStyles();
   const matching = exercise.matching;
   if (!matching) return null;
   return (
@@ -216,7 +219,7 @@ function MatchingAnswer({
             style={[
               styles.option,
               activeLeft === option.id && styles.optionSelected,
-              markStyle(mark),
+              markStyle(mark, styles),
             ]}
           >
             <Text style={styles.optionTitle}>{text}</Text>
@@ -271,6 +274,8 @@ function TypedAnswer({
   onAnswerFocus,
   onSubmit,
 }: Props) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const ref = useRef<TextInput>(null);
   return (
     <TextInput
@@ -298,6 +303,7 @@ function TypedAnswer({
 }
 
 export function ExerciseAnswers(props: Props) {
+  const styles = useStyles();
   switch (props.exercise.type) {
     case "single_choice":
     case "multiple_choice":

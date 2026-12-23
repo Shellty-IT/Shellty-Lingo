@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type {
-  ConversationSessionResponse,
-  ConversationSummary,
-} from "@shellty/api-contracts";
+import type { ConversationSessionResponse } from "@shellty/api-contracts";
 
-import {
-  conversationProgress,
-  summarySectionCount,
-} from "./conversation-presentation";
+import { conversationProgress } from "./conversation-presentation";
 
 const session: ConversationSessionResponse = {
   id: "conversation-1",
@@ -61,17 +55,4 @@ describe("conversation progress", () => {
       conversationProgress({ ...session, status: "blocked" }).limitReached,
     ).toBe(true);
   });
-});
-
-it("counts only populated learning sections in a summary", () => {
-  const summary: ConversationSummary = {
-    conversationId: "conversation-1",
-    headline: "Good work",
-    strengths: ["Clear intent"],
-    corrections: [],
-    newWords: [{ term: "receipt", translation: "paragon" }],
-    recommendation: "Try a hotel scenario next.",
-  };
-
-  expect(summarySectionCount(summary)).toBe(2);
 });

@@ -15,7 +15,7 @@ import { apiRequest } from "../api";
 import { speak, stopSpeech } from "../speech";
 import { SpeechRateControl, type SpeechRate } from "../ui/speech-rate-control";
 import { SmallButton } from "./shared";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
 import { sendTelemetry } from "../queries/release";
 
 export function LessonAudioControls({
@@ -37,6 +37,7 @@ export function LessonAudioControls({
   reading: boolean;
   onReading: () => void;
 }) {
+  const styles = useStyles();
   const player = useAudioPlayer(null);
   const status = useAudioPlayerStatus(player);
   const [phase, setPhase] = useState<"idle" | "loading" | "playing" | "failed">(

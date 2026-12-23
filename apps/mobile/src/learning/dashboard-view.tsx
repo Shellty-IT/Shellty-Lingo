@@ -1,32 +1,10 @@
 import { Pressable, Text, View } from "react-native";
-import type {
-  CourseCategory,
-  CourseLanguage,
-  LearningDashboard,
-} from "@shellty/api-contracts";
+import type { CourseLanguage, LearningDashboard } from "@shellty/api-contracts";
 import type { TranslationMap } from "@shellty/i18n";
 
+import { CoursePath, type CoursePathMode } from "./course-path";
 import { PrimaryButton } from "./shared";
-import { styles } from "./styles";
-
-const categoryOrder: CourseCategory[] = [
-  "vocabulary",
-  "grammar",
-  "general",
-  "phrases",
-  "business",
-  "it",
-];
-
-const categoryCopy = (category: CourseCategory, copy: TranslationMap): string =>
-  ({
-    general: copy.categoryGeneral,
-    vocabulary: copy.categoryVocabulary,
-    grammar: copy.categoryGrammar,
-    phrases: copy.categoryPhrases,
-    business: copy.categoryBusiness,
-    it: copy.categoryIt,
-  })[category];
+import { useStyles } from "./styles";
 
 export function DashboardView({
   dashboard,
@@ -35,6 +13,9 @@ export function DashboardView({
   onStartPlacement,
   onOpenReviews,
   onStartLesson,
+  pathMode,
+  onPathModeChange,
+  onChapterChange,
   onStartC1Exam,
   onOpenTheory,
   disabled,
@@ -44,11 +25,19 @@ export function DashboardView({
   copy: TranslationMap;
   onStartPlacement: () => void;
   onOpenReviews: () => void;
-  onStartLesson: (courseSlug: string, lessonSlug: string) => void;
+  onStartLesson: (
+    courseSlug: string,
+    lessonSlug: string,
+    moduleSlug: string,
+  ) => void;
+  pathMode: CoursePathMode;
+  onPathModeChange: (mode: CoursePathMode) => void;
+  onChapterChange?: () => void;
   onStartC1Exam: () => void;
   onOpenTheory: () => void;
   disabled: boolean;
 }) {
+  const styles = useStyles();
   return (
     <>
       <View style={styles.courseHeader}>
@@ -62,6 +51,15 @@ export function DashboardView({
           {copy.levelLabel} {dashboard.level}
         </Text>
       </View>
+      <CoursePath
+        dashboard={dashboard}
+        copy={copy}
+        mode={pathMode}
+        onModeChange={onPathModeChange}
+        onChapterChange={onChapterChange}
+        onStartLesson={onStartLesson}
+        disabled={disabled}
+      />
       <View style={styles.darkCard}>
         <Text style={styles.darkTitle}>
           {dashboard.placementCompleted
@@ -130,64 +128,6 @@ export function DashboardView({
           <Text style={styles.chevron}>›</Text>
         </Pressable>
       </View>
-      {categoryOrder.flatMap((category) => {
-        const courses = dashboard.courses.filter(
-          (course) => course.category === category,
-        );
-        if (courses.length === 0) return [];
-        return [
-          <View key={`category:${category}`}>
-            <Text style={styles.eyebrow}>{categoryCopy(category, copy)}</Text>
-          </View>,
-          ...courses.flatMap((course) =>
-            course.modules.flatMap((module) => [
-              <View
-                key={`${course.slug}:${module.slug}`}
-                style={styles.moduleCard}
-              >
-                <Text style={styles.moduleTitle}>{module.title}</Text>
-                <Text style={styles.darkBody}>
-                  {course.level} · {module.lessons.length}{" "}
-                  {copy.lessonCountSuffix}
-                </Text>
-              </View>,
-              ...module.lessons.map((item) => (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${item.title}. ${
-                    item.status === "completed"
-                      ? `${copy.completed}, ${Math.round(item.bestScore * 100)}%`
-                      : `${item.status === "in_progress" ? copy.continueLesson : copy.start}, ${item.estimatedMinutes} ${copy.minutesShort}`
-                  }`}
-                  accessibilityState={{ disabled }}
-                  disabled={disabled}
-                  key={`${course.slug}:${item.slug}`}
-                  style={[
-                    styles.lessonCard,
-                    item.status === "in_progress" && styles.lessonCardActive,
-                  ]}
-                  onPress={() => onStartLesson(course.slug, item.slug)}
-                >
-                  <View style={styles.lessonIcon}>
-                    <Text style={styles.lessonIconText}>
-                      {item.status === "completed" ? "✓" : "▶"}
-                    </Text>
-                  </View>
-                  <View style={styles.flex}>
-                    <Text style={styles.optionTitle}>{item.title}</Text>
-                    <Text style={styles.detail}>
-                      {item.status === "completed"
-                        ? `${copy.completed} · ${Math.round(item.bestScore * 100)}%`
-                        : `${item.status === "in_progress" ? copy.continueLesson : copy.start} · ${item.estimatedMinutes} ${copy.minutesShort}`}
-                    </Text>
-                  </View>
-                  <Text style={styles.chevron}>›</Text>
-                </Pressable>
-              )),
-            ]),
-          ),
-        ];
-      })}
     </>
   );
 }

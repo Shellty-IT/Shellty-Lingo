@@ -2,7 +2,6 @@ import { ServiceUnavailableException } from "@nestjs/common";
 import type { ApiEnvironment } from "@shellty/config";
 
 import {
-  AiCircuitBreaker,
   DeterministicLearningProvider,
   type AiProvider,
   type AiTurnRequest,
@@ -10,6 +9,8 @@ import {
 } from "./ai-provider";
 import { GeminiProvider } from "./ai-gemini-provider";
 import { GroqProvider } from "./ai-groq-provider";
+import { configuredAiProviders } from "./ai-model-client";
+import { AiProviderChain } from "./ai-provider-chain";
 
 export const CONVERSATION_AI_PROVIDER = Symbol("CONVERSATION_AI_PROVIDER");
 
@@ -26,14 +27,12 @@ export interface AiTurnOutcome {
  */
 export class CompositeAiProvider implements AiProvider {
   readonly name = "composite";
-  private readonly breakers: Map<string, AiCircuitBreaker>;
+  private readonly chain: AiProviderChain<AiProvider>;
 
-  constructor(private readonly providers: AiProvider[]) {
+  constructor(providers: AiProvider[]) {
     if (providers.length === 0)
       throw new Error("CompositeAiProvider requires at least one provider.");
-    this.breakers = new Map(
-      providers.map((provider) => [provider.name, new AiCircuitBreaker()]),
-    );
+    this.chain = new AiProviderChain(providers);
   }
 
   async completeTurn(request: AiTurnRequest): Promise<AiTurnResult> {
@@ -42,25 +41,15 @@ export class CompositeAiProvider implements AiProvider {
 
   /** Like completeTurn but also reports which provider served the turn. */
   async completeTurnDetailed(request: AiTurnRequest): Promise<AiTurnOutcome> {
-    let lastError: unknown;
-    for (const provider of this.providers) {
-      const breaker = this.breakers.get(provider.name);
-      if (breaker && !breaker.canRequest()) continue;
-      try {
-        const result = await provider.completeTurn(request);
-        breaker?.success();
-        return { result, servedBy: provider.name };
-      } catch (error) {
-        breaker?.failure();
-        lastError = error;
-      }
-    }
-    throw lastError instanceof Error
-      ? lastError
-      : new ServiceUnavailableException({
+    const { provider, result } = await this.chain.run(
+      (candidate) => candidate.completeTurn(request),
+      () =>
+        new ServiceUnavailableException({
           code: "AI_TEMPORARILY_UNAVAILABLE",
           message: "No AI provider could serve the turn.",
-        });
+        }),
+    );
+    return { result, servedBy: provider.name };
   }
 }
 
@@ -72,29 +61,10 @@ export class CompositeAiProvider implements AiProvider {
 export function createConversationProvider(
   env: ApiEnvironment,
 ): CompositeAiProvider {
-  const providers: AiProvider[] = [];
-  const shared = {
-    timeoutMs: env.AI_REQUEST_TIMEOUT_MS,
-    maxRetries: env.AI_MAX_RETRIES,
-  };
-  for (const name of env.AI_PROVIDER_ORDER) {
-    if (name === "gemini" && env.GEMINI_API_KEY)
-      providers.push(
-        new GeminiProvider({
-          apiKey: env.GEMINI_API_KEY,
-          model: env.GEMINI_MODEL,
-          ...shared,
-        }),
-      );
-    if (name === "groq" && env.GROQ_API_KEY)
-      providers.push(
-        new GroqProvider({
-          apiKey: env.GROQ_API_KEY,
-          model: env.GROQ_MODEL,
-          ...shared,
-        }),
-      );
-  }
-  providers.push(new DeterministicLearningProvider());
-  return new CompositeAiProvider(providers);
+  return new CompositeAiProvider([
+    ...configuredAiProviders(env).map(({ name, config }) =>
+      name === "gemini" ? new GeminiProvider(config) : new GroqProvider(config),
+    ),
+    new DeterministicLearningProvider(),
+  ]);
 }

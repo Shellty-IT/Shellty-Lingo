@@ -64,14 +64,6 @@ export interface ApiError {
   };
 }
 
-export const contentStatuses = [
-  "draft",
-  "review",
-  "published",
-  "archived",
-] as const;
-export type ContentStatus = (typeof contentStatuses)[number];
-
 export const courseCategories = [
   "general",
   "vocabulary",
@@ -167,6 +159,13 @@ export interface LessonCompletionResult {
   dueReviews: number;
   unresolvedCount?: number;
   independentlyCorrect?: number;
+  xpEarned?: number;
+  corrections?: Array<{
+    attemptId: string;
+    prompt: string;
+    explanation: string;
+    canCorrect: boolean;
+  }>;
 }
 
 export interface PlacementQuestion {
@@ -267,6 +266,43 @@ export interface ExerciseTutorHintResult {
   focus: "meaning" | "grammar" | "vocabulary" | "word_order";
   /** False for a curated local hint when remote tutor models are unavailable. */
   dynamic: boolean;
+}
+
+export interface LessonTarget {
+  courseSlug: string;
+  moduleSlug: string;
+  lessonSlug: string;
+}
+
+export function findNextCourseLesson<T extends { slug: string }>(
+  courses: ReadonlyArray<{
+    slug: string;
+    modules: ReadonlyArray<{ slug: string; lessons: readonly T[] }>;
+  }>,
+  getStatus: (lesson: T) => string,
+) {
+  let firstUnfinished: { target: LessonTarget; lesson: T } | undefined;
+  for (const course of courses) {
+    for (const module of course.modules) {
+      for (const lesson of module.lessons) {
+        const status = getStatus(lesson);
+        if (status === "completed") continue;
+        if (status === "in_progress" || !firstUnfinished) {
+          const next = {
+            target: {
+              courseSlug: course.slug,
+              moduleSlug: module.slug,
+              lessonSlug: lesson.slug,
+            },
+            lesson,
+          };
+          if (status === "in_progress") return next;
+          firstUnfinished = next;
+        }
+      }
+    }
+  }
+  return firstUnfinished;
 }
 
 export interface LearningDashboard {
@@ -470,6 +506,7 @@ export interface ConversationScenario {
 
 export interface ConversationSessionResponse {
   id: string;
+  lessonContext?: { title: string; goal: string };
   scenario: ConversationScenario;
   correctionMode: CorrectionMode;
   status: "active" | "completed" | "blocked";
@@ -506,6 +543,7 @@ export interface VoiceConversationTurnResponse {
 }
 
 export interface ConversationSummary {
+  xpEarned?: number;
   conversationId: string;
   headline: string;
   strengths: string[];
@@ -526,6 +564,10 @@ export interface TodayPlanResponse {
   totalMinutes: number;
   completedItems: number;
   completedMinutes: number;
+  dailyTasks?: Array<{
+    kind: "lesson" | "review" | "conversation";
+    completed: boolean;
+  }>;
   items: Array<{
     id: string;
     kind: TodayPlanItemKind;
@@ -534,6 +576,7 @@ export interface TodayPlanResponse {
     minutes: number;
     completed: boolean;
     action: string;
+    lessonTarget?: LessonTarget;
   }>;
 }
 
@@ -541,6 +584,7 @@ export interface ProgressDashboardResponse {
   language: CourseLanguage;
   level: string;
   explanation: string;
+  motivation?: { xp: number; weeklyGoalDays: number; weeklyActiveDays: number };
   metrics: {
     minutes: number;
     lessonsCompleted: number;
@@ -551,7 +595,13 @@ export interface ProgressDashboardResponse {
     weeklyMinutes: number;
   };
   commonErrors: Array<{ label: string; count: number }>;
-  badges: Array<{ id: string; title: string; earned: boolean }>;
+  badges: Array<{
+    id: string;
+    title: string;
+    earned: boolean;
+    condition?: string;
+    earnedAt?: string;
+  }>;
   lastSevenDays: Array<{ date: string; minutes: number }>;
 }
 
@@ -567,6 +617,7 @@ export interface NotificationPreferenceContract {
   enabled: boolean;
   localTime: string;
   timezone: string;
+  weekdays?: number[];
   quietHours: { start: string; end: string };
 }
 
@@ -577,6 +628,14 @@ export interface PrivacySettingsResponse {
   diagnosticLogRetentionDays: number;
   exportLinkRetentionHours: number;
   preferences: NotificationPreferenceContract[];
+  learningReminderAvailable?: boolean;
+  deletionScheduledFor?: string;
+}
+
+export interface AccountExportResponse {
+  id: string;
+  status: "completed";
+  data: { version: number; exportedAt: string; account: object };
 }
 
 export type BillingStore = "apple" | "google";

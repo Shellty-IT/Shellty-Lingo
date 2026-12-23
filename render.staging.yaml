@@ -1,0 +1,59 @@
+services:
+  - type: web
+    name: shellty-lingo-api-staging
+    runtime: docker
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /v1/health/ready
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: staging
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: API_PORT
+        value: "3001"
+      - key: CORS_ORIGINS
+        value: https://shellty-lingo-admin-staging.onrender.com
+      - key: DATABASE_URL
+        fromDatabase:
+          name: shellty-lingo-db-staging
+          property: connectionString
+      - key: AUTH_ACCESS_TOKEN_SECRET
+        generateValue: true
+      - key: AUTH_REFRESH_TOKEN_SECRET
+        generateValue: true
+      - key: BILLING_WEBHOOK_SECRET
+        generateValue: true
+      - key: BILLING_SANDBOX_ENABLED
+        value: "false"
+      - key: LEARNING_PUSH_ENABLED
+        value: "false"
+      - key: AI_PROVIDER_ORDER
+        value: ""
+
+  - type: web
+    name: shellty-lingo-admin-staging
+    runtime: docker
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./apps/admin/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NEXT_PUBLIC_APP_ENV
+        value: staging
+      - key: NEXT_PUBLIC_API_URL
+        value: https://shellty-lingo-api-staging.onrender.com/v1
+
+databases:
+  - name: shellty-lingo-db-staging
+    databaseName: shellty_lingo_staging
+    user: shellty_lingo_staging
+    region: frankfurt
+    plan: free
+    ipAllowList: []

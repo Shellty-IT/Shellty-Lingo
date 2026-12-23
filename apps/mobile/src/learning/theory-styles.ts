@@ -1,30 +1,53 @@
-import { StyleSheet } from "react-native";
-import { colors, typography } from "@shellty/ui";
+import { typography, type ColorTokens } from "@shellty/ui";
 import type { TheoryCategory } from "./theory-content";
 
-// Color reinforces a visible label; it never carries the meaning on its own.
-export const theoryTones = {
-  knowledge: { ink: "#205CB0", surface: "#EFF5FF", border: "#91B8EE" },
-  structure: { ink: "#7041AD", surface: "#F6F0FF", border: "#BDA0E2" },
-  examples: { ink: "#096D59", surface: "#EBF8F2", border: "#7FC6AF" },
-  pitfalls: { ink: "#855300", surface: "#FFF7E5", border: "#DDB560" },
-  communication: { ink: "#A34345", surface: "#FFF1EF", border: "#DCA0A0" },
-};
+import { createThemedStyles } from "../ui/theme";
 
-export const categoryTones: Record<
+export const getTheoryTones = (colors: ColorTokens) => ({
+  knowledge: {
+    ink: colors.actionPrimary,
+    surface: colors.surfaceBlue,
+    border: colors.borderBlue,
+  },
+  structure: {
+    ink: colors.textViolet,
+    surface: colors.surfaceViolet,
+    border: colors.textViolet,
+  },
+  examples: {
+    ink: colors.success,
+    surface: colors.surfaceTeal,
+    border: colors.success,
+  },
+  pitfalls: {
+    ink: colors.warning,
+    surface: colors.surfaceAmber,
+    border: colors.warning,
+  },
+  communication: {
+    ink: colors.error,
+    surface: colors.surfaceRose,
+    border: colors.borderRose,
+  },
+});
+
+export const getCategoryTones = (
+  tones: ReturnType<typeof getTheoryTones>,
+): Record<
   TheoryCategory,
-  (typeof theoryTones)[keyof typeof theoryTones]
-> = {
-  foundations: theoryTones.structure,
-  tenses: theoryTones.knowledge,
-  conditionals: theoryTones.pitfalls,
-  communication: theoryTones.communication,
-  discourse: theoryTones.examples,
-};
+  ReturnType<typeof getTheoryTones>[keyof ReturnType<typeof getTheoryTones>]
+> => ({
+  foundations: tones.structure,
+  tenses: tones.knowledge,
+  conditionals: tones.pitfalls,
+  communication: tones.communication,
+  discourse: tones.examples,
+});
 
-export const theoryStyles = StyleSheet.create({
+export const useTheoryStyles = createThemedStyles((colors) => ({
   container: { gap: 20 },
   header: { gap: 8 },
+  guideRow: { flexDirection: "row", alignItems: "center", gap: 14 },
   title: {
     ...typography.heading,
     color: colors.textPrimary,
@@ -91,7 +114,7 @@ export const theoryStyles = StyleSheet.create({
     lineHeight: 20,
     color: colors.textSecondary,
   },
-  chipTextSelected: { color: "#205CB0" },
+  chipTextSelected: { color: colors.textAction },
   results: { gap: 24 },
   group: { gap: 10 },
   groupHeading: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -178,7 +201,7 @@ export const theoryStyles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderRadius: 12,
-    borderColor: theoryTones.examples.border,
+    borderColor: colors.success,
     backgroundColor: colors.backgroundCard,
   },
   sentence: {
@@ -207,4 +230,4 @@ export const theoryStyles = StyleSheet.create({
     borderRadius: 18,
     backgroundColor: colors.backgroundCard,
   },
-});
+}));

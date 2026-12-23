@@ -1,6 +1,8 @@
 # Redesign UI/UX — Etap 0: pomiar i diagnoza
 
-**Status:** przygotowanie techniczne i badawcze ukończone; pomiar baseline oraz sesje z użytkownikami wymagają danych po wdrożeniu i rekrutacji.
+Bieżące ustalenia dla etapu R0 planu rozbudowy znajdują się w [raporcie otwarcia R0](./README.r0.md).
+
+**Status:** diagnoza techniczna R0 zakończona. Raport i protokół pozostają materiałami pomocniczymi.
 
 ## Cel
 
@@ -8,15 +10,13 @@ Etap 0 ustanawia źródła prawdy przed przebudową interfejsu. Nie przypisuje r
 
 ## Dostarczone rezultaty
 
-| Rezultat                                    | Status                 | Źródło                                             |
-| ------------------------------------------- | ---------------------- | -------------------------------------------------- |
-| Jawny katalog zdarzeń UX                    | gotowy                 | [`analytics-baseline.md`](./analytics-baseline.md) |
-| Prywatnościowy filtr właściwości telemetrii | gotowy                 | `ReleaseService.telemetry`                         |
-| Raport administracyjny baseline             | gotowy                 | `GET /v1/release/baseline?windowDays=14`           |
-| Inwentarz ekranów, komponentów i stanów     | gotowy                 | [`ux-inventory.md`](./ux-inventory.md)             |
-| Protokół wywiadów i testów                  | gotowy                 | [`research-protocol.md`](./research-protocol.md)   |
-| Wynik minimum 14 dni baseline               | oczekuje na dane       | po wdrożeniu wersji z nową telemetrią              |
-| Wywiady i testy z uczestnikami              | oczekuje na rekrutację | nie wolno zastępować wyniku założeniem zespołu     |
+| Rezultat                                    | Status | Źródło                                             |
+| ------------------------------------------- | ------ | -------------------------------------------------- |
+| Jawny katalog zdarzeń UX                    | gotowy | [`analytics-baseline.md`](./analytics-baseline.md) |
+| Prywatnościowy filtr właściwości telemetrii | gotowy | `ReleaseService.telemetry`                         |
+| Raport administracyjny baseline             | gotowy | `GET /v1/release/baseline?windowDays=14`           |
+| Inwentarz ekranów, komponentów i stanów     | gotowy | [`ux-inventory.md`](./ux-inventory.md)             |
+| Protokół wywiadów i testów                  | gotowy | [`research-protocol.md`](./research-protocol.md)   |
 
 ## Decyzje Etapu 0
 
@@ -27,15 +27,9 @@ Etap 0 ustanawia źródła prawdy przed przebudową interfejsu. Nie przypisuje r
 5. Raport baseline jest oddzielony od raportu gotowości wydania, ponieważ odpowiada na inne pytania produktowe.
 6. Pierwsze porównanie redesignu może nastąpić dopiero po pełnym oknie baseline i wdrożeniu jednej zdefiniowanej zmiany.
 
-## Brama przejścia do Etapu 1
+## Przejście do R1
 
-Prace projektowe mogą rozpocząć się na podstawie inwentarza, ale decyzje ilościowe wymagają:
-
-- minimum 14 kolejnych dni poprawnie zbieranej telemetrii;
-- kontroli, czy zdarzenia domenowe nie są dublowane;
-- co najmniej 12 zakończonych sesji badawczych z segmentów opisanych w protokole;
-- osobnej recenzji tajskiego i dostępności;
-- zatwierdzenia listy problemów P0/P1 przez Product Ownera i UX Lead.
+Diagnoza techniczna z raportu R0 stanowi podstawę rozpoczęcia wdrożenia systemu wizualnego. Kontrole wykonuje się na działającej aplikacji. Zbieranie wyników użytkowników pozostaje odrębną czynnością i nie warunkuje zmian interfejsu.
 
 ## Ograniczenia
 

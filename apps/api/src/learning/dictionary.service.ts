@@ -13,15 +13,14 @@ import {
 } from "../ai/ai-translation";
 import { PrismaService } from "../core/prisma.service";
 import {
-  LearningContext,
   invalid,
-  isRecord,
   notFound,
   parseLanguage,
   parseLocale,
   requireField,
-  toReviewQueueItem,
-} from "./learning-support";
+} from "../core/request-input";
+import { isRecord } from "../core/type-guards";
+import { LearningContext, toReviewQueueItem } from "./learning-support";
 
 @Injectable()
 export class DictionaryService {

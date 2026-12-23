@@ -38,6 +38,12 @@ const metadataPrefix = "release.flag.";
 
 @Injectable()
 export class ReleaseService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly logger: AppLogger,
+    @Inject(API_ENVIRONMENT) private readonly environment: ApiEnvironment,
+  ) {}
+
   async learningReport(windowDays = 90) {
     const now = new Date();
     const window = Number.isFinite(windowDays)
@@ -171,11 +177,6 @@ export class ReleaseService {
       },
     };
   }
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly logger: AppLogger,
-    @Inject(API_ENVIRONMENT) private readonly environment: ApiEnvironment,
-  ) {}
 
   async config(userId: string): Promise<ReleaseConfigResponse> {
     return {

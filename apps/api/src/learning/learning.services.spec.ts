@@ -4,14 +4,43 @@ import { BadRequestException, ConflictException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 
 import { learningTracks } from "../../prisma/learning-tracks";
+import type { Prisma } from "../generated/prisma/client";
 import {
   legacyPlacementQuestionsFor,
   PLACEMENT_QUESTION_COUNT,
 } from "./learning-engine";
 import { LearningContext } from "./learning-support";
+import { AnswerAssessmentService } from "./answer-assessment.service";
+import { ExerciseExplanationService } from "./exercise-explanation.service";
+import { LessonPresentationService } from "./lesson-presentation.service";
 import { LessonSessionService } from "./lesson-session.service";
 import { PlacementService } from "./placement.service";
 import { ReviewService } from "./review.service";
+
+const lessonService = (
+  prisma: object,
+  context: unknown,
+  options: {
+    assessor?: unknown;
+    translator?: unknown;
+    courseStructure?: unknown;
+  } = {},
+) => {
+  const client = {
+    translation: { findUnique: () => Promise.resolve(null) },
+    exercise: { findUnique: () => Promise.resolve(null) },
+    ...prisma,
+  } as never;
+  return new LessonSessionService(
+    client,
+    context as never,
+    {} as never,
+    (options.courseStructure ?? {}) as never,
+    new LessonPresentationService(client, options.translator as never),
+    new ExerciseExplanationService(client),
+    new AnswerAssessmentService(options.assessor as never),
+  );
+};
 
 const context = (prisma: unknown): LearningContext =>
   new LearningContext(prisma as never, { log: vi.fn() } as never);
@@ -84,7 +113,11 @@ describe("review queue presentation", () => {
         ]),
       },
     };
-    const service = new ReviewService(prisma as never, context(prisma));
+    const service = new ReviewService(
+      prisma as never,
+      context(prisma),
+      new AnswerAssessmentService(),
+    );
 
     const result = await service.reviews("user-1", "en", "pl");
 
@@ -156,7 +189,11 @@ describe("review queue presentation", () => {
         ]),
       },
     };
-    const service = new ReviewService(prisma as never, context(prisma));
+    const service = new ReviewService(
+      prisma as never,
+      context(prisma),
+      new AnswerAssessmentService(),
+    );
 
     const result = await service.reviews("user-1", "en", "pl");
 
@@ -215,7 +252,11 @@ describe("review queue presentation", () => {
         ]),
       },
     };
-    const service = new ReviewService(prisma as never, context(prisma));
+    const service = new ReviewService(
+      prisma as never,
+      context(prisma),
+      new AnswerAssessmentService(),
+    );
 
     const result = await service.reviews("user-1", "th", "pl");
 
@@ -267,7 +308,11 @@ describe("review queue presentation", () => {
       vocabularyEntry: { findMany: vi.fn().mockResolvedValue([]) },
       translation: { findMany: vi.fn().mockResolvedValue([]) },
     };
-    const service = new ReviewService(prisma as never, context(prisma));
+    const service = new ReviewService(
+      prisma as never,
+      context(prisma),
+      new AnswerAssessmentService(),
+    );
 
     const result = await service.reviews("user-1", "en", "pl");
 
@@ -353,7 +398,11 @@ describe("review queue presentation", () => {
         ]),
       },
     };
-    const service = new ReviewService(prisma as never, context(prisma));
+    const service = new ReviewService(
+      prisma as never,
+      context(prisma),
+      new AnswerAssessmentService(),
+    );
 
     const result = await service.reviews("user-1", "en", "pl");
 
@@ -417,7 +466,11 @@ describe("review queue presentation", () => {
       vocabularyEntry: { findMany: vi.fn().mockResolvedValue([]) },
       translation: { findMany: vi.fn().mockResolvedValue([]) },
     };
-    const service = new ReviewService(prisma as never, context(prisma));
+    const service = new ReviewService(
+      prisma as never,
+      context(prisma),
+      new AnswerAssessmentService(),
+    );
 
     const result = await service.reviews("user-1", "en", "en");
 
@@ -469,6 +522,7 @@ describe("review queue presentation", () => {
     const service = new ReviewService(
       prisma as never,
       new LearningContext(prisma as never, logger as never),
+      new AnswerAssessmentService(),
     );
 
     const result = await service.reviews("user-1", "en", "pl");
@@ -582,21 +636,23 @@ describe("learning services idempotency", () => {
     const prisma = {
       exerciseTutorHint: { findMany: vi.fn().mockResolvedValue([]) },
       lesson: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "lesson-1",
-          slug: "polite-requests",
-          premium: false,
-          module: {
-            course: {
-              id: "course-1",
-              slug: "english-a1",
-              language: "en",
-              level: "A1",
-              category: "general",
+        findFirst: vi
+          .fn<(input: Prisma.LessonFindFirstArgs) => Promise<unknown>>()
+          .mockResolvedValue({
+            id: "lesson-1",
+            slug: "polite-requests",
+            premium: false,
+            module: {
+              course: {
+                id: "course-1",
+                slug: "english-a1",
+                language: "en",
+                level: "A1",
+                category: "general",
+              },
             },
-          },
-          publishedRevision: revision,
-        }),
+            publishedRevision: revision,
+          }),
       },
       learningSession: {
         findUnique: vi.fn().mockResolvedValue(null),
@@ -606,7 +662,12 @@ describe("learning services idempotency", () => {
           attempts: [],
         }),
       },
-      lessonProgress: { upsert: vi.fn() },
+      lessonProgress: {
+        upsert: vi
+          .fn<(input: Prisma.LessonProgressUpsertArgs) => Promise<unknown>>()
+          .mockResolvedValue({ status: "completed" }),
+        updateMany: vi.fn(),
+      },
       translation: {
         findMany: vi.fn().mockResolvedValue([
           {
@@ -688,20 +749,26 @@ describe("learning services idempotency", () => {
         .mockResolvedValue({ id: "user-course-1", currentLevel: "A1" }),
       event: vi.fn(),
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      learningContext as never,
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, learningContext);
 
     const result = await service.startLesson(
       "user-1",
       "english-a1",
       "polite-requests",
-      { interfaceLocale: "pl", idempotencyKey: "lesson:start:1" },
+      {
+        interfaceLocale: "pl",
+        idempotencyKey: "lesson:start:1",
+        moduleSlug: "restaurant",
+      },
     );
 
+    expect(prisma.lesson.findFirst.mock.calls[0]?.[0].where).toMatchObject({
+      module: { slug: "restaurant" },
+    });
+    expect(
+      prisma.lessonProgress.upsert.mock.calls[0]?.[0].update,
+    ).not.toHaveProperty("status");
+    expect(prisma.lessonProgress.updateMany).not.toHaveBeenCalled();
     expect(result.lesson.title).toBe("Uprzejme zamawianie");
     expect(result.lesson.summary).toBe("Przećwicz temat: Uprzejme zamawianie.");
     expect(result.exercises[0]).toMatchObject({
@@ -948,12 +1015,7 @@ describe("learning services idempotency", () => {
         .fn()
         .mockResolvedValue({ id: "user-course-1", currentLevel: "A1" }),
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      learningContext as never,
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, learningContext);
 
     const result = await service.startLesson(
       "user-1",
@@ -1004,12 +1066,7 @@ describe("learning services idempotency", () => {
         .fn()
         .mockResolvedValue({ id: "user-course-1", currentLevel: "A1" }),
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      learningContext as never,
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, learningContext);
 
     await expect(
       service.startLesson("user-1", "english-general-b2", "negotiation-b2", {
@@ -1052,12 +1109,7 @@ describe("learning services idempotency", () => {
         create: vi.fn(),
       },
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      context(prisma),
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, context(prisma));
 
     const result = await service.answer("user-1", "session-1", {
       exerciseId: "exercise-1",
@@ -1123,12 +1175,7 @@ describe("learning services idempotency", () => {
       ),
     };
     const learningContext = { event: vi.fn() };
-    const service = new LessonSessionService(
-      prisma as never,
-      learningContext as never,
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, learningContext);
 
     const result = await service.answer("user-1", "session-1", {
       exerciseId: "exercise-1",
@@ -1170,29 +1217,9 @@ describe("learning services idempotency", () => {
         findUnique: vi.fn().mockResolvedValue({ value: "ograniczenia" }),
       },
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      {} as never,
-      {} as never,
-      {} as never,
-    );
-    const explain = (
-      service as unknown as {
-        exerciseExplanation(
-          locale: "pl",
-          language: "en",
-          exercise: {
-            id: string;
-            type: "gap_fill";
-            options: null;
-            explanation: string;
-          },
-          expected: string[],
-        ): Promise<string | undefined>;
-      }
-    ).exerciseExplanation.bind(service);
+    const explanations = new ExerciseExplanationService(prisma as never);
 
-    const explanation = await explain(
+    const explanation = await explanations.explain(
       "pl",
       "en",
       {
@@ -1282,13 +1309,7 @@ describe("learning services idempotency", () => {
         },
       }),
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      learningContext as never,
-      {} as never,
-      {} as never,
-      assessor as never,
-    );
+    const service = lessonService(prisma, learningContext, { assessor });
 
     const result = await service.answer("user-1", "session-typed", {
       exerciseId: exercise.id,
@@ -1380,13 +1401,7 @@ describe("learning services idempotency", () => {
     const assessor = {
       assess: vi.fn().mockRejectedValue(new Error("provider unavailable")),
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      { event: vi.fn() } as never,
-      {} as never,
-      {} as never,
-      assessor as never,
-    );
+    const service = lessonService(prisma, { event: vi.fn() }, { assessor });
 
     const result = await service.answer("user-1", "session-fallback", {
       exerciseId: exercise.id,
@@ -1459,13 +1474,7 @@ describe("learning services idempotency", () => {
         },
       }),
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      { event: vi.fn() } as never,
-      {} as never,
-      {} as never,
-      assessor as never,
-    );
+    const service = lessonService(prisma, { event: vi.fn() }, { assessor });
 
     const result = await service.answer("user-1", "session-exact", {
       exerciseId: exercise.id,
@@ -1516,12 +1525,7 @@ describe("learning services idempotency", () => {
         }),
       },
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      context(prisma),
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, context(prisma));
 
     await expect(
       service.answer("user-1", "session-1", {
@@ -1552,12 +1556,7 @@ describe("learning services idempotency", () => {
       },
       exerciseAttempt: { findUnique: vi.fn().mockResolvedValue(null) },
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      context(prisma),
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, context(prisma));
 
     await expect(
       service.answer("user-1", "session-1", {
@@ -1588,12 +1587,7 @@ describe("learning services idempotency", () => {
       },
       exerciseAttempt: { findUnique: vi.fn() },
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      context(prisma),
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, context(prisma));
 
     await expect(
       service.answer("user-1", "session-a1", {
@@ -1611,15 +1605,21 @@ describe("learning services idempotency", () => {
     const item = {
       id: "review-1",
       userCourseId: "course-1",
+      level: "A1",
       dueAt: new Date("2026-07-15T08:00:00Z"),
       intervalMinutes: 0,
       easeFactor: 2.5,
       repetitions: 0,
       lapses: 0,
       algorithmVersion: "srs-v1",
-      userCourse: { userId: "user-1" },
+      userCourse: { userId: "user-1", currentLevel: "A1" },
     };
     const transaction = {
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValue([
+          { id: "course-1", timezone: "UTC", currentLevel: "A1" },
+        ]),
       reviewItem: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       reviewAttempt: { create: vi.fn() },
     };
@@ -1630,7 +1630,11 @@ describe("learning services idempotency", () => {
         callback(transaction),
       ),
     };
-    const service = new ReviewService(prisma as never, context(prisma));
+    const service = new ReviewService(
+      prisma as never,
+      context(prisma),
+      new AnswerAssessmentService(),
+    );
 
     await expect(
       service.review("user-1", item.id, {
@@ -1661,12 +1665,7 @@ describe("placement retake gating", () => {
 
   it("keeps the placement badge hidden below the retake threshold", async () => {
     const prisma = dashboardPrisma(3);
-    const service = new LessonSessionService(
-      prisma as never,
-      context(prisma),
-      {} as never,
-      courseStructure as never,
-    );
+    const service = lessonService(prisma, context(prisma), { courseStructure });
 
     const dashboard = await service.dashboard("user-1", "en");
 
@@ -1675,12 +1674,7 @@ describe("placement retake gating", () => {
 
   it("re-shows the placement badge after 10 lessons completed since the last placement", async () => {
     const prisma = dashboardPrisma(10);
-    const service = new LessonSessionService(
-      prisma as never,
-      context(prisma),
-      {} as never,
-      courseStructure as never,
-    );
+    const service = lessonService(prisma, context(prisma), { courseStructure });
 
     const dashboard = await service.dashboard("user-1", "en");
 

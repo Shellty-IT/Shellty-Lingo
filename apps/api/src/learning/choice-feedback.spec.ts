@@ -1,6 +1,34 @@
 import { describe, expect, it, vi } from "vitest";
 import { choiceTeaching } from "../content/choice-explanations";
+import { AnswerAssessmentService } from "./answer-assessment.service";
+import { ExerciseExplanationService } from "./exercise-explanation.service";
+import { LessonPresentationService } from "./lesson-presentation.service";
 import { LessonSessionService } from "./lesson-session.service";
+
+const lessonService = (
+  prisma: object,
+  context: unknown,
+  options: {
+    assessor?: unknown;
+    translator?: unknown;
+    courseStructure?: unknown;
+  } = {},
+) => {
+  const client = {
+    translation: { findUnique: () => Promise.resolve(null) },
+    exercise: { findUnique: () => Promise.resolve(null) },
+    ...prisma,
+  } as never;
+  return new LessonSessionService(
+    client,
+    context as never,
+    {} as never,
+    (options.courseStructure ?? {}) as never,
+    new LessonPresentationService(client, options.translator as never),
+    new ExerciseExplanationService(client),
+    new AnswerAssessmentService(options.assessor as never),
+  );
+};
 
 describe("multiple-choice teaching after assessment", () => {
   it.each([
@@ -57,12 +85,7 @@ describe("multiple-choice teaching after assessment", () => {
         callback(transaction),
       ),
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      { event: vi.fn() } as never,
-      {} as never,
-      {} as never,
-    );
+    const service = lessonService(prisma, { event: vi.fn() });
     const result = await service.answer("user-1", "session-1", {
       exerciseId: exercise.id,
       answer,
@@ -93,24 +116,9 @@ describe("multiple-choice teaching after assessment", () => {
         findUnique: vi.fn().mockResolvedValue({ value: explanation }),
       },
     };
-    const service = new LessonSessionService(
-      prisma as never,
-      {} as never,
-      {} as never,
-      {} as never,
-    );
-    const explain = (
-      service as unknown as {
-        exerciseExplanation(
-          locale: string,
-          language: string,
-          exercise: unknown,
-          expected: unknown,
-        ): Promise<string>;
-      }
-    ).exerciseExplanation.bind(service);
+    const explanations = new ExerciseExplanationService(prisma as never);
     expect(
-      await explain(
+      await explanations.explain(
         "en",
         "en",
         { id: "e", type: "multiple_choice", options, explanation: null },

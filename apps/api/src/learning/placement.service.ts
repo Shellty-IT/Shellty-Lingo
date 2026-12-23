@@ -8,22 +8,22 @@ import type {
 
 import { PrismaService } from "../core/prisma.service";
 import {
+  idempotencyConflict,
+  invalid,
+  notFound,
+  parseIdempotencyKey,
+  parseLanguage,
+  parseLocale,
+} from "../core/request-input";
+import { isRecord } from "../core/type-guards";
+import {
   gradePlacement,
   legacyPlacementQuestionsFor,
   PLACEMENT_QUESTION_COUNT,
   placementQuestionsFor,
   questionsFor,
 } from "./learning-engine";
-import {
-  LearningContext,
-  idempotencyConflict,
-  invalid,
-  isRecord,
-  notFound,
-  parseIdempotencyKey,
-  parseLanguage,
-  parseLocale,
-} from "./learning-support";
+import { LearningContext } from "./learning-support";
 
 @Injectable()
 export class PlacementService {

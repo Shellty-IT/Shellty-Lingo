@@ -76,6 +76,8 @@ jobs:
           RUN_DATABASE_E2E: "true"
           STAGE1_TEST_DATABASE_URL: postgresql://shellty:shellty_ci@localhost:5432/shellty_stage1_test?schema=public
       - run: pnpm build
+      - name: Export Android and iOS JavaScript bundles
+        run: pnpm --filter @shellty/mobile exec expo export --platform all
       - run: pnpm --filter @shellty/api openapi:generate
 
       - name: Upload OpenAPI spec

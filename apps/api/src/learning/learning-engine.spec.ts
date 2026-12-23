@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   gradeExercise,
   gradePlacement,
-  learnerDayKey,
   PLACEMENT_QUESTION_COUNT,
   placementQuestionsFor,
   questionsFor,
@@ -238,8 +237,6 @@ describe("spaced repetition scheduling", () => {
   it("keeps scheduling based on instants across daylight-saving changes", () => {
     const result = scheduleReview(initial, "good", now);
     expect(result.dueAt.toISOString()).toBe("2026-03-29T22:30:00.000Z");
-    expect(learnerDayKey(result.dueAt, 120)).toBe("2026-03-30");
-    expect(learnerDayKey(result.dueAt, -240)).toBe("2026-03-29");
   });
 
   it("resets repetitions and records a lapse after a failed review", () => {

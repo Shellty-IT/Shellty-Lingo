@@ -54,6 +54,7 @@ describe("exercise viewport and keyboard", () => {
     await act(async () => {
       renderer = create(
         createElement(ProductHome, {
+          userId: "user-1",
           token: "token",
           locale: "pl",
           language: "en",

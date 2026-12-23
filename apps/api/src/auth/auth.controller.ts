@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Patch,
   Post,
   Req,
@@ -32,13 +33,17 @@ import {
 } from "@shellty/api-contracts";
 
 import { AuthService, type TokenPayload } from "./auth.service";
+import { AccountPrivacyService } from "./account-privacy.service";
 import { AccessGuard, CurrentUser } from "./security.guards";
 import { ZodValidationPipe } from "../core/zod-validation.pipe";
 
 @ApiTags("auth")
 @Controller("auth")
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly privacy: AccountPrivacyService,
+  ) {}
 
   @Post("register")
   @UseGuards(ThrottlerGuard)
@@ -122,14 +127,15 @@ export class AuthController {
   }
 
   @Post("me/export")
-  @UseGuards(AccessGuard)
+  @Header("Cache-Control", "no-store")
+  @UseGuards(AccessGuard, ThrottlerGuard)
   export(@CurrentUser() user: TokenPayload) {
-    return this.auth.requestExport(user.sub);
+    return this.privacy.export(user.sub);
   }
 
   @Delete("me")
   @UseGuards(AccessGuard, ThrottlerGuard)
   remove(@CurrentUser() user: TokenPayload) {
-    return this.auth.requestDeletion(user.sub);
+    return this.privacy.scheduleDeletion(user.sub);
   }
 }

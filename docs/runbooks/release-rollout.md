@@ -8,6 +8,34 @@
 4. Uruchom `eas build --profile beta --platform android`, a następnie pobierz wygenerowany APK z EAS i zainstaluj go bezpośrednio na urządzeniu testowym. Przesłanie do Google Play/TestFlight pozostaje etapem późniejszego rollout'u.
 5. Zaproś wyłącznie testerów ze zgodą beta i instrukcją zgłaszania P0/P1.
 
+## Wydanie przebudowy R1–R4
+
+Przed dystrybucją odczytaj [aktualny raport R5](../product/redesign-r5/README.md).
+Profile EAS `development`, `staging` i `beta` wskazują API staging. Potwierdź
+działanie `/v1/health/ready` tego środowiska przed zbudowaniem klienta.
+
+Zastosuj migracje `20261108190000_conversation_lesson_context` i
+`20261109120000_motivation` przed uruchomieniem nowego API. Zachowaj kopię
+sprzed migracji. Nie cofaj migracji przez usuwanie historii nagród, aktywności
+ani powtórek.
+
+Po uruchomieniu API proces usuwania kont obsłuży również dotychczasowe zlecenia,
+których termin już upłynął. Przed wdrożeniem sprawdź kolejkę i kopię bazy.
+Na stagingu potwierdź usunięcie wyłącznie na przeznaczonym do tego koncie testowym.
+
+Powiadomienia pozostają wyłączone przy `LEARNING_PUSH_ENABLED=false`.
+Po skonfigurowaniu FCM/APNs, opcjonalnego `EXPO_PUSH_ACCESS_TOKEN` oraz
+potwierdzeniu dostawy na urządzeniu włącz scheduler. Wyłączenie tej zmiennej
+i restart API zatrzymują kolejne przebiegi schedulera; nie cofają powiadomień
+już przyjętych przez dostawcę.
+
+Wersja aplikacji 1.2.0 dodaje natywną integrację powiadomień. Wymaga nowego
+buildu; nie należy wysyłać jej jako aktualizacji OTA do runtime 1.1.0.
+Istniejący interfejs flag nie ma osobnych przełączników XP, mapy i zadań.
+Nie zakładaj, że wyłączenie `learning_pilot` wyłączy wszystkie te elementy.
+W razie ich regresji zatrzymaj dystrybucję i przygotuj poprawiony klient/API,
+zachowując zapisane dane.
+
 ## Publikacja katalogu lekcji
 
 Kontener API po migracjach uruchamia synchronizację zakresu `learning-tracks`

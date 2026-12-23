@@ -1,10 +1,5 @@
 /** Shared HTTP concerns for AI adapters: bounded timeout and limited retry. */
 
-export interface AiHttpOptions {
-  timeoutMs: number;
-  maxRetries: number;
-}
-
 /** A provider response that can be classified without retaining its body. */
 export class AiHttpError extends Error {
   constructor(

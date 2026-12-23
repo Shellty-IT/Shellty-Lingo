@@ -1,25 +1,36 @@
-import { Inject, Injectable, Optional } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import type { ExerciseCorrectionResult } from "@shellty/api-contracts";
-import {
-  TYPED_ANSWER_AI_PROVIDER,
-  type CompositeTypedAnswerAssessor,
-} from "../ai/ai-answer-assessment";
 import { moderateText } from "../ai/ai-provider";
 import { PrismaService } from "../core/prisma.service";
-import { AnswerAssessmentService } from "./answer-assessment.service";
 import {
   idempotencyConflict,
   invalid,
-  isRecord,
   notFound,
   parseIdempotencyKey,
   parseLanguage,
   parseLocale,
-  requestHash,
-} from "./learning-support";
+} from "../core/request-input";
+import { isRecord } from "../core/type-guards";
+import { AnswerAssessmentService } from "./answer-assessment.service";
+import { acceptedAnswers } from "./exercise-content";
+import { requestHash } from "./learning-support";
+
+const recordedCorrection = (saved: {
+  id: string;
+  result: unknown;
+}): ExerciseCorrectionResult => ({
+  ...(saved.result as Omit<ExerciseCorrectionResult, "id" | "alreadyRecorded">),
+  id: saved.id,
+  alreadyRecorded: true,
+});
 
 @Injectable()
 export class PracticeService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly answerAssessment: AnswerAssessmentService,
+  ) {}
+
   async saved(userId: string, originalAttemptId: string) {
     const original = await this.prisma.exerciseAttempt.findUnique({
       where: { id: originalAttemptId },
@@ -30,23 +41,8 @@ export class PracticeService {
     const saved = await this.prisma.exerciseCorrection.findUnique({
       where: { originalAttemptId },
     });
-    return saved
-      ? {
-          ...(saved.result as unknown as Omit<
-            ExerciseCorrectionResult,
-            "id" | "alreadyRecorded"
-          >),
-          id: saved.id,
-          alreadyRecorded: true,
-        }
-      : null;
+    return saved ? recordedCorrection(saved) : null;
   }
-  constructor(
-    private readonly prisma: PrismaService,
-    @Optional()
-    @Inject(TYPED_ANSWER_AI_PROVIDER)
-    private readonly assessor?: CompositeTypedAnswerAssessor | null,
-  ) {}
 
   async correct(
     userId: string,
@@ -86,33 +82,16 @@ export class PracticeService {
     }): ExerciseCorrectionResult => {
       if (saved.requestHash !== hash || saved.idempotencyKey !== key)
         throw idempotencyConflict();
-      return {
-        ...(saved.result as Omit<
-          ExerciseCorrectionResult,
-          "id" | "alreadyRecorded"
-        >),
-        id: saved.id,
-        alreadyRecorded: true,
-      };
+      return recordedCorrection(saved);
     };
     const previous = await this.prisma.exerciseCorrection.findUnique({
       where: { originalAttemptId },
     });
     if (previous) return replay(previous);
-    const reference = isRecord(original.exercise.answer)
-      ? original.exercise.answer
-      : {};
-    const accepted = Array.isArray(reference["accepted"])
-      ? reference["accepted"].filter(
-          (value): value is string => typeof value === "string",
-        )
-      : typeof reference["correct"] === "string"
-        ? [reference["correct"]]
-        : [];
     const sessionResult = isRecord(original.session.result)
       ? original.session.result
       : {};
-    const assessed = await new AnswerAssessmentService(this.assessor).assess({
+    const assessed = await this.answerAssessment.assess({
       exerciseType: original.exercise.type,
       answerLanguage: parseLanguage(original.session.userCourse.language),
       interfaceLocale: parseLocale(
@@ -125,7 +104,7 @@ export class PracticeService {
       ...(original.exercise.instructions
         ? { instructions: original.exercise.instructions }
         : {}),
-      acceptedAnswers: accepted,
+      acceptedAnswers: acceptedAnswers(original.exercise.answer),
       learnerAnswer: answer,
     });
     const result = {

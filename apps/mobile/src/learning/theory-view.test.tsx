@@ -12,6 +12,7 @@ vi.mock("react-native", () => ({
   ScrollView: "ScrollView",
   TextInput: "TextInput",
   ActivityIndicator: "ActivityIndicator",
+  Image: "Image",
   StyleSheet: { create: (styles: unknown) => styles },
 }));
 import { TheoryView } from "./theory-view";

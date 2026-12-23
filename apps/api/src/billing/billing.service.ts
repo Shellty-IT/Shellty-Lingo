@@ -127,7 +127,7 @@ export class BillingService {
     };
   }
 
-  async assertAiMessageAllowed(
+  async assertWithinAiMessageLimit(
     userId: string,
     reservationIncluded = false,
   ): Promise<void> {
@@ -145,14 +145,10 @@ export class BillingService {
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
-    if (!(await this.withinDailyAiBudget()))
-      throw new ServiceUnavailableException({
-        code: "AI_DAILY_BUDGET_REACHED",
-        message: "AI is temporarily unavailable.",
-      });
   }
 
-  private async withinDailyAiBudget(): Promise<boolean> {
+  /** True while today's estimated AI spend is under the configured daily budget. */
+  async withinDailyAiBudget(): Promise<boolean> {
     const budget = this.environment.AI_DAILY_BUDGET_USD;
     if (typeof budget !== "number" || !Number.isFinite(budget)) return true;
     const startOfDay = new Date();

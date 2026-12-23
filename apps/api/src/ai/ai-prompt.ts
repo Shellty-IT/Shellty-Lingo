@@ -1,4 +1,8 @@
-import type { CorrectionMode } from "@shellty/api-contracts";
+import type {
+  CorrectionMode,
+  CourseLanguage,
+  InterfaceLocale,
+} from "@shellty/api-contracts";
 
 import type { AiTurnRequest } from "./ai-provider";
 
@@ -15,6 +19,12 @@ export interface ChatMessage {
   role: ChatRole;
   text: string;
 }
+
+export const languageName: Record<CourseLanguage | InterfaceLocale, string> = {
+  en: "English",
+  th: "Thai",
+  pl: "Polish",
+};
 
 const correctionInstruction: Record<CorrectionMode, string> = {
   after_each_message:
@@ -88,17 +98,7 @@ export interface ParsedTurn {
  * fallback chain can move on.
  */
 export function parseConversationTurn(raw: string): ParsedTurn {
-  const jsonText = extractJsonObject(raw);
-  if (!jsonText) throw new Error("Model response contained no JSON object.");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(jsonText);
-  } catch {
-    throw new Error("Model response was not valid JSON.");
-  }
-  if (typeof parsed !== "object" || parsed === null)
-    throw new Error("Model response was not a JSON object.");
-  const record = parsed as Record<string, unknown>;
+  const record = parseJsonObject(raw, "Model response");
   if (typeof record.text !== "string" || record.text.trim().length === 0)
     throw new Error("Model response was missing `text`.");
   const correction = record.correction;
@@ -124,11 +124,19 @@ export function parseConversationTurn(raw: string): ParsedTurn {
   return { text: record.text.trim() };
 }
 
-function extractJsonObject(raw: string): string | undefined {
+export function parseJsonObject(
+  raw: string,
+  subject: string,
+): Record<string, unknown> {
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
-  if (start === -1 || end === -1 || end <= start) return undefined;
-  return raw.slice(start, end + 1);
+  if (start === -1 || end <= start)
+    throw new Error(`${subject} contained no JSON object.`);
+  try {
+    return JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>;
+  } catch {
+    throw new Error(`${subject} was not valid JSON.`);
+  }
 }
 
 /** Rough token estimate used only when a provider omits usage metadata. */
