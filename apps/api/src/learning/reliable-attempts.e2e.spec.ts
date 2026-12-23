@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaService } from "../core/prisma.service";
+import { AnswerAssessmentService } from "./answer-assessment.service";
+import { ExerciseExplanationService } from "./exercise-explanation.service";
+import { LessonPresentationService } from "./lesson-presentation.service";
 import { PracticeService } from "./practice.service";
 import {
   learningCohort,
@@ -8,6 +11,11 @@ import {
 } from "../release/learning-evidence";
 import { ReviewService } from "./review.service";
 import { LessonSessionService } from "./lesson-session.service";
+import { ConversationService } from "../growth/conversation.service";
+import { GrowthService } from "../growth/growth.service";
+import { CourseStructureCache } from "../core/course-structure-cache";
+import { LearningPushService } from "../operations/learning-push.service";
+import { localDateKey, shiftDateKey } from "../growth/growth-engine";
 
 const databaseUrl = process.env.STAGE1_TEST_DATABASE_URL;
 
@@ -117,7 +125,11 @@ describe.skipIf(!databaseUrl)("reliable attempts on PostgreSQL", () => {
   });
 
   const reviewService = () =>
-    new ReviewService(prisma, { event: events } as never);
+    new ReviewService(
+      prisma,
+      { event: events } as never,
+      new AnswerAssessmentService(),
+    );
   const newReview = () =>
     prisma.reviewItem.create({
       data: {
@@ -317,6 +329,9 @@ describe.skipIf(!databaseUrl)("reliable attempts on PostgreSQL", () => {
       { event: events } as never,
       {} as never,
       {} as never,
+      new LessonPresentationService(prisma),
+      new ExerciseExplanationService(prisma),
+      new AnswerAssessmentService(),
     );
     const input = {
       exerciseId,
@@ -345,6 +360,12 @@ describe.skipIf(!databaseUrl)("reliable attempts on PostgreSQL", () => {
       service.completeLesson(userId, session.id),
     ]);
     expect(complete[0]?.score).toBe(1);
+    expect(complete.map(({ xpEarned }) => xpEarned)).toEqual([20, 20]);
+    expect(
+      await prisma.rewardLedger.count({
+        where: { userCourseId, activityId: session.id },
+      }),
+    ).toBe(1);
     expect(
       (
         await prisma.lessonProgress.findUniqueOrThrow({
@@ -400,7 +421,10 @@ describe.skipIf(!databaseUrl)("reliable attempts on PostgreSQL", () => {
           feedback: {},
         },
       });
-      const service = new PracticeService(prisma);
+      const service = new PracticeService(
+        prisma,
+        new AnswerAssessmentService(),
+      );
       const input = { answer: "meet", idempotencyKey: "correction:race" };
       const outcomes = await Promise.all([
         service.correct(userId, original.id, input),
@@ -460,5 +484,311 @@ describe.skipIf(!databaseUrl)("reliable attempts on PostgreSQL", () => {
         where: { id: userCourseId },
       }),
     ).toMatchObject(data);
+  });
+  it("persists lesson context and saves conversation corrections once under concurrency", async () => {
+    const completed = await prisma.learningSession.create({
+      data: {
+        userCourseId,
+        lessonId,
+        contentRevisionId: revisionId,
+        kind: "lesson",
+        status: "completed",
+        idempotencyKey: randomUUID(),
+      },
+    });
+    const growth = new ConversationService(
+      prisma,
+      {} as never,
+      { requireAvailable: vi.fn() } as never,
+      {} as never,
+      {} as never,
+    );
+    const conversation = await growth.startConversation(userId, {
+      language: "en",
+      scenarioId: "cafe",
+      correctionMode: "important_only",
+      idempotencyKey: randomUUID(),
+      lessonSessionId: completed.id,
+    });
+    expect(conversation.lessonContext?.title).toBeTruthy();
+    expect(
+      (await growth.conversation(userId, conversation.id)).lessonContext,
+    ).toEqual(conversation.lessonContext);
+    await prisma.aiConversation.update({
+      where: { id: conversation.id },
+      data: {
+        status: "completed",
+        summary: {
+          corrections: [
+            {
+              original: "I wants coffee.",
+              corrected: "I want coffee.",
+              explanation: "Use want with I.",
+            },
+          ],
+        },
+      },
+    });
+    const saved = await Promise.all([
+      growth.saveConversationCorrection(userId, conversation.id, "0"),
+      growth.saveConversationCorrection(userId, conversation.id, "0"),
+    ]);
+    expect(saved[0]?.id).toBe(saved[1]?.id);
+    const future = new Date(Date.now() + 86400000);
+    await prisma.reviewItem.update({
+      where: { id: saved[0].id },
+      data: { dueAt: future, repetitions: 4, intervalMinutes: 1440 },
+    });
+    await growth.saveConversationCorrection(userId, conversation.id, "0");
+    expect(
+      await prisma.reviewItem.findUnique({ where: { id: saved[0].id } }),
+    ).toMatchObject({ dueAt: future, repetitions: 4, intervalMinutes: 1440 });
+    await expect(
+      growth.saveConversationCorrection(randomUUID(), conversation.id, "0"),
+    ).rejects.toThrow();
+  });
+
+  it("awards one replay per day and keeps the five-day badge after a streak ends", async () => {
+    const service = new LessonSessionService(
+      prisma,
+      { event: events } as never,
+      {} as never,
+      {} as never,
+      new LessonPresentationService(prisma),
+      new ExerciseExplanationService(prisma),
+      new AnswerAssessmentService(),
+    );
+    const replay = async () => {
+      const session = await prisma.learningSession.create({
+        data: {
+          userCourseId,
+          lessonId,
+          contentRevisionId: revisionId,
+          kind: "lesson",
+          idempotencyKey: randomUUID(),
+          attempts: {
+            create: {
+              exerciseId,
+              idempotencyKey: randomUUID(),
+              requestHash: fingerprint,
+              answer: "a",
+              correct: true,
+              score: 1,
+            },
+          },
+        },
+      });
+      return service.completeLesson(userId, session.id);
+    };
+    const replays = await Promise.all([replay(), replay()]);
+    expect(replays.map(({ xpEarned }) => xpEarned ?? 0).sort()).toEqual([0, 5]);
+
+    const today = localDateKey(new Date(), "UTC");
+    await prisma.dailyActivity.createMany({
+      data: [20, 19, 17].map((days) => ({
+        userCourseId,
+        timezone: "UTC",
+        localDate: shiftDateKey(today, -days),
+        qualifiedAt: new Date(`${shiftDateKey(today, -days)}T10:00:00Z`),
+      })),
+    });
+    const growth = new GrowthService(prisma, {} as never, {} as never);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(`${shiftDateKey(today, 1)}T10:00:00Z`));
+      await replay();
+      vi.setSystemTime(new Date(`${shiftDateKey(today, 4)}T10:00:00Z`));
+      const progress = await growth.progress(userId, "en", "pl");
+      expect(progress.metrics.streakDays).toBe(0);
+      expect(
+        progress.badges.find(({ id }) => id === "five-days")?.earnedAt,
+      ).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+    await growth.updateWeeklyGoal(userId, "en", 3);
+    expect(
+      (await growth.progress(userId, "en")).motivation?.weeklyGoalDays,
+    ).toBe(3);
+  });
+
+  it("credits five due reviews and a three-turn conversation once across concurrent requests", async () => {
+    const learner = await prisma.user.create({
+      data: {
+        email: `r4-${randomUUID()}@example.test`,
+        passwordHash: "not-a-password",
+        courses: { create: { language: "en", learningGoal: "work" } },
+      },
+      include: { courses: true },
+    });
+    const course = learner.courses[0]!;
+    try {
+      const items = await Promise.all(
+        [1, 2, 3, 4, 5].map(() =>
+          prisma.reviewItem.create({
+            data: {
+              userCourseId: course.id,
+              level: "A1",
+              sourceKey: randomUUID(),
+              sourceText: "Review fixture",
+              dueAt: new Date("2020-01-01"),
+            },
+          }),
+        ),
+      );
+      const review = reviewService();
+      const input = {
+        rating: "good" as const,
+        idempotencyKey: "rate:due",
+        expectedScheduleRevision: 0,
+      };
+      await Promise.all(
+        [...items, items[0]!].map((item) =>
+          review.review(learner.id, item.id, input),
+        ),
+      );
+      const day = await prisma.dailyActivity.findFirstOrThrow({
+        where: { userCourseId: course.id },
+      });
+      expect(day.reviewCount).toBe(5);
+      expect(day.reviewCompletedAt).toBeTruthy();
+      const growth = new ConversationService(
+        prisma,
+        {} as never,
+        { requireAvailable: vi.fn() } as never,
+        {} as never,
+        {} as never,
+      );
+      const start = () =>
+        growth.startConversation(learner.id, {
+          language: "en",
+          scenarioId: "cafe",
+          correctionMode: "important_only",
+          idempotencyKey: randomUUID(),
+        });
+      const short = await start();
+      await prisma.aiConversationMessage.create({
+        data: { conversationId: short.id, role: "learner", text: "Coffee." },
+      });
+      expect(
+        (await growth.completeConversation(learner.id, short.id)).xpEarned,
+      ).toBeUndefined();
+      const long = await start();
+      await prisma.aiConversationMessage.createMany({
+        data: ["Hello", "Coffee", "Thank you"].map((text) => ({
+          conversationId: long.id,
+          role: "learner",
+          text,
+        })),
+      });
+      const complete = await Promise.all(
+        [1, 2].map(() => growth.completeConversation(learner.id, long.id)),
+      );
+      expect(complete.map(({ xpEarned }) => xpEarned)).toEqual([20, 20]);
+      const rewards = await prisma.rewardLedger.findMany({
+        where: { userCourseId: course.id },
+        orderBy: { xp: "asc" },
+      });
+      expect(rewards.map(({ xp }) => xp)).toEqual([10, 20]);
+    } finally {
+      await prisma.user.delete({ where: { id: learner.id } });
+    }
+  });
+
+  it("sends one scheduled reminder, skips a finished day, and processes an invalid Expo token receipt", async () => {
+    const now = new Date("2030-01-07T18:07:00Z");
+    const timezone = "Europe/Warsaw";
+    const token = "ExpoPushToken[test-device-token]";
+    const learner = await prisma.user.create({
+      data: {
+        email: `push-${randomUUID()}@example.test`,
+        passwordHash: "not-a-password",
+        profile: {
+          create: { activeCourseLanguage: "en", interfaceLocale: "pl" },
+        },
+        courses: { create: { language: "en", learningGoal: "work", timezone } },
+        pushDevice: { create: { token } },
+        notificationPreferences: {
+          create: {
+            kind: "learning_reminder",
+            enabled: true,
+            weekdays: [1, 2],
+            timezone,
+            localTime: "19:00",
+          },
+        },
+      },
+      include: { courses: true },
+    });
+    const course = learner.courses[0]!;
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ data: { status: "ok", id: "receipt-1" } }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          data: {
+            "receipt-1": {
+              status: "error",
+              details: { error: "DeviceNotRegistered" },
+            },
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", request);
+    try {
+      await prisma.reviewItem.create({
+        data: {
+          userCourseId: course.id,
+          level: "A1",
+          sourceKey: randomUUID(),
+          sourceText: "Due",
+          dueAt: new Date("2029-01-01"),
+        },
+      });
+      const worker = () =>
+        new LearningPushService(
+          prisma,
+          new CourseStructureCache(prisma),
+          {} as never,
+          {} as never,
+        );
+      await Promise.all([worker().tick(now), worker().tick(now)]);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0]?.[0]).toBe(
+        "https://exp.host/--/api/v2/push/send",
+      );
+      const payload = request.mock.calls[0]?.[1] as { body: string };
+      expect(JSON.parse(payload.body) as unknown).toMatchObject({
+        to: token,
+        data: { language: "en", action: "reviews", userId: learner.id },
+      });
+      const tomorrow = new Date("2030-01-08T18:00:00Z");
+      await prisma.dailyActivity.create({
+        data: {
+          userCourseId: course.id,
+          timezone,
+          localDate: localDateKey(tomorrow, timezone),
+          qualifiedAt: tomorrow,
+        },
+      });
+      await worker().tick(tomorrow);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls[1]?.[0]).toBe(
+        "https://exp.host/--/api/v2/push/getReceipts",
+      );
+      expect(
+        await prisma.pushDevice.findUnique({ where: { userId: learner.id } }),
+      ).toBeNull();
+      expect(
+        await prisma.notificationDelivery.findFirst({
+          where: { userId: learner.id },
+        }),
+      ).toMatchObject({ status: "failed", failureCode: "DeviceNotRegistered" });
+    } finally {
+      vi.unstubAllGlobals();
+      await prisma.user.delete({ where: { id: learner.id } });
+    }
   });
 });

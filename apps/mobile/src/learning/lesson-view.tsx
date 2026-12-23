@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, Text, View, type TextInput } from "react-native";
+import {
+  Alert,
+  Platform,
+  Pressable,
+  Text,
+  View,
+  type TextInput,
+} from "react-native";
 import type {
   ContextDictionaryResult,
   InterfaceLocale,
@@ -27,7 +34,7 @@ import {
   tutorHintForExercise,
 } from "./lesson-presentation";
 import { PrimaryButton, SmallButton } from "./shared";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
 import { useReliableAttempt } from "./use-reliable-attempt";
 import { ExerciseAnswers } from "./exercise-answers";
 import { ExerciseFrame } from "./exercise-frame";
@@ -97,6 +104,7 @@ export function LessonView({
   completing: boolean;
   onAnswerFocus: (input?: TextInput | null) => void;
 }) {
+  const styles = useStyles();
   const currentExercise = lesson.exercises[exerciseIndex];
   const reliable = useReliableAttempt(
     token,
@@ -417,6 +425,10 @@ export function LessonView({
         matchingLeft !== null);
     if (!hasDraft) {
       onClose();
+      return;
+    }
+    if (Platform.OS === "web") {
+      if (globalThis.confirm(copy.exitLessonBody)) onClose();
       return;
     }
     Alert.alert(copy.exitLessonTitle, copy.exitLessonBody, [

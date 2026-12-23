@@ -5,7 +5,7 @@ import {
   createExerciseTutor,
   ExerciseTutorUnavailableError,
 } from "../src/ai/ai-exercise-tutor";
-import { hintRevealsReferenceAnswer } from "../src/learning/lesson-session.service";
+import { hintRevealsReferenceAnswer } from "../src/learning/exercise-hint-engine";
 
 config({ path: resolve(__dirname, "../.env"), quiet: true });
 const environment = parseApiEnvironment(process.env);

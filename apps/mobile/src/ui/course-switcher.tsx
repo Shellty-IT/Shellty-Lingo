@@ -1,13 +1,8 @@
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { CourseLanguage } from "@shellty/api-contracts";
 import type { TranslationMap } from "@shellty/i18n";
-import { colors, radii, spacing, typography } from "@shellty/ui";
+import { radii, spacing, typography } from "@shellty/ui";
+import { useTheme, createThemedStyles } from "./theme";
 
 export function CourseSwitcher({
   language,
@@ -20,6 +15,8 @@ export function CourseSwitcher({
   disabled?: boolean;
   onChange: (language: CourseLanguage) => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const courses: Array<[CourseLanguage, string]> = [
     ["en", copy.english],
     ["th", copy.thai],
@@ -41,6 +38,7 @@ export function CourseSwitcher({
               accessibilityLabel={`${copy.switchCourse}: ${label}`}
               accessibilityRole="radio"
               accessibilityState={{ checked: active, disabled }}
+              aria-checked={active}
               disabled={disabled}
               onPress={() => onChange(value)}
               style={({ pressed }) => [
@@ -71,8 +69,8 @@ export function CourseSwitcher({
   );
 }
 
-const styles = StyleSheet.create({
-  root: { gap: spacing[1] },
+const useStyles = createThemedStyles((colors) => ({
+  root: { gap: spacing[1], maxWidth: "100%" },
   label: {
     ...typography.body,
     color: colors.textSecondary,
@@ -91,8 +89,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.backgroundCard,
   },
   option: {
-    minHeight: 36,
-    minWidth: 92,
+    minHeight: 48,
+    minWidth: 68,
+    flexShrink: 1,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: spacing[3],
@@ -107,6 +106,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
   },
-  optionTextActive: { color: colors.textInverse },
+  optionTextActive: { color: colors.textOnPrimary },
   spinner: { marginHorizontal: spacing[1] },
-});
+}));

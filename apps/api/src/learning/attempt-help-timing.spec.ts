@@ -1,5 +1,33 @@
 import { describe, expect, it, vi } from "vitest";
+import { AnswerAssessmentService } from "./answer-assessment.service";
+import { ExerciseExplanationService } from "./exercise-explanation.service";
+import { LessonPresentationService } from "./lesson-presentation.service";
 import { LessonSessionService } from "./lesson-session.service";
+
+const lessonService = (
+  prisma: object,
+  context: unknown,
+  options: {
+    assessor?: unknown;
+    translator?: unknown;
+    courseStructure?: unknown;
+  } = {},
+) => {
+  const client = {
+    translation: { findUnique: () => Promise.resolve(null) },
+    exercise: { findUnique: () => Promise.resolve(null) },
+    ...prisma,
+  } as never;
+  return new LessonSessionService(
+    client,
+    context as never,
+    {} as never,
+    (options.courseStructure ?? {}) as never,
+    new LessonPresentationService(client, options.translator as never),
+    new ExerciseExplanationService(client),
+    new AnswerAssessmentService(options.assessor as never),
+  );
+};
 
 describe("help at answer submission", () => {
   it.each([
@@ -55,13 +83,7 @@ describe("help at answer submission", () => {
       }),
     };
     const events = vi.fn();
-    const service = new LessonSessionService(
-      prisma as never,
-      { event: events } as never,
-      {} as never,
-      {} as never,
-      assessor as never,
-    );
+    const service = lessonService(prisma, { event: events }, { assessor });
     const result = await service.answer("user", "session", {
       exerciseId: exercise.id,
       answer: "Hello",

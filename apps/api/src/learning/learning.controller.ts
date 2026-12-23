@@ -14,6 +14,7 @@ import { ThrottlerGuard } from "@nestjs/throttler";
 import type { TokenPayload } from "../auth/auth.service";
 import { AccessGuard, CurrentUser } from "../auth/security.guards";
 import { DictionaryService } from "./dictionary.service";
+import { ExerciseHintService } from "./exercise-hint.service";
 import { AdvancedExamService } from "./advanced-exam.service";
 import { LessonSessionService } from "./lesson-session.service";
 import { PlacementService } from "./placement.service";
@@ -28,6 +29,7 @@ export class LearningController {
     private readonly placement: PlacementService,
     private readonly advancedExam: AdvancedExamService,
     private readonly lessons: LessonSessionService,
+    private readonly hints: ExerciseHintService,
     private readonly dictionaries: DictionaryService,
     private readonly reviewQueue: ReviewService,
     private readonly lessonAudio: LessonAudioService,
@@ -91,7 +93,12 @@ export class LearningController {
   startLesson(
     @Param("courseSlug") courseSlug: string,
     @Param("lessonSlug") lessonSlug: string,
-    @Body() body: { idempotencyKey?: string; interfaceLocale?: string },
+    @Body()
+    body: {
+      idempotencyKey?: string;
+      interfaceLocale?: string;
+      moduleSlug?: string;
+    },
     @CurrentUser() user: TokenPayload,
   ) {
     return this.lessons.startLesson(user.sub, courseSlug, lessonSlug, body);
@@ -129,7 +136,7 @@ export class LearningController {
     @Body() body: { learnerDraft?: string },
     @CurrentUser() user: TokenPayload,
   ) {
-    return this.lessons.exerciseHint(
+    return this.hints.exerciseHint(
       user.sub,
       sessionId,
       exerciseId,

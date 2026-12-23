@@ -102,6 +102,7 @@ enum NotificationKind {
 
 enum NotificationDeliveryStatus {
   queued
+  sending
   sent
   failed
   suppressed
@@ -166,6 +167,7 @@ model User {
   conversationReports       ConversationReport[]
   notificationPreferences   NotificationPreference[]
   notificationDeliveries    NotificationDelivery[]
+  pushDevice                PushDevice?
   subscriptions             Subscription[]
   entitlements              Entitlement[]
   supportTickets            SupportTicket[]
@@ -416,28 +418,72 @@ model UserProfile {
 }
 
 model UserCourse {
-  id                         String            @id @default(uuid()) @db.Uuid
-  userId                     String            @map("user_id") @db.Uuid
-  language                   String            @db.VarChar(10)
-  learningExperimentVersion  String?           @map("learning_experiment_version") @db.VarChar(50)
-  learningExperimentCohort   String?           @map("learning_experiment_cohort") @db.VarChar(20)
-  learningGoal               String            @map("learning_goal") @db.VarChar(50)
-  dailyMinutes               Int               @default(15) @map("daily_minutes")
-  timezone                   String            @default("UTC") @db.VarChar(100)
-  thaiTransliterationEnabled Boolean           @default(true) @map("thai_transliteration_enabled")
-  currentLevel               LearningLevel     @default(A1) @map("current_level")
-  placementScore             Int?              @map("placement_score")
-  placementCompletedAt       DateTime?         @map("placement_completed_at")
-  createdAt                  DateTime          @default(now()) @map("created_at")
-  user                       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                         String             @id @default(uuid()) @db.Uuid
+  userId                     String             @map("user_id") @db.Uuid
+  language                   String             @db.VarChar(10)
+  learningExperimentVersion  String?            @map("learning_experiment_version") @db.VarChar(50)
+  learningExperimentCohort   String?            @map("learning_experiment_cohort") @db.VarChar(20)
+  learningGoal               String             @map("learning_goal") @db.VarChar(50)
+  dailyMinutes               Int                @default(15) @map("daily_minutes")
+  weeklyGoalDays             Int                @default(5) @map("weekly_goal_days")
+  timezone                   String             @default("UTC") @db.VarChar(100)
+  thaiTransliterationEnabled Boolean            @default(true) @map("thai_transliteration_enabled")
+  currentLevel               LearningLevel      @default(A1) @map("current_level")
+  placementScore             Int?               @map("placement_score")
+  placementCompletedAt       DateTime?          @map("placement_completed_at")
+  createdAt                  DateTime           @default(now()) @map("created_at")
+  user                       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   learningSessions           LearningSession[]
   lessonProgress             LessonProgress[]
   reviewItems                ReviewItem[]
   learningEvents             LearningEvent[]
   conversations              AiConversation[]
+  dailyActivities            DailyActivity[]
+  rewards                    RewardLedger[]
+  achievements               AchievementGrant[]
 
   @@unique([userId, language])
   @@map("user_courses")
+}
+
+model DailyActivity {
+  userCourseId      String     @map("user_course_id") @db.Uuid
+  localDate         String     @map("local_date") @db.VarChar(10)
+  timezone          String     @db.VarChar(100)
+  qualifiedAt       DateTime?  @map("qualified_at")
+  reviewCompletedAt DateTime?  @map("review_completed_at")
+  lessonCount       Int        @default(0) @map("lesson_count")
+  reviewCount       Int        @default(0) @map("review_count")
+  conversationCount Int        @default(0) @map("conversation_count")
+  userCourse        UserCourse @relation(fields: [userCourseId], references: [id], onDelete: Cascade)
+
+  @@id([userCourseId, localDate])
+  @@map("daily_activities")
+}
+
+model RewardLedger {
+  userCourseId String     @map("user_course_id") @db.Uuid
+  sourceKey    String     @map("source_key") @db.VarChar(120)
+  activityId   String     @map("activity_id") @db.Uuid
+  xp           Int
+  ruleVersion  Int        @default(1) @map("rule_version")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  userCourse   UserCourse @relation(fields: [userCourseId], references: [id], onDelete: Cascade)
+
+  @@id([userCourseId, sourceKey])
+  @@index([userCourseId, activityId])
+  @@map("reward_ledger")
+}
+
+model AchievementGrant {
+  userCourseId String     @map("user_course_id") @db.Uuid
+  badge        String     @db.VarChar(40)
+  earnedAt     DateTime   @map("earned_at")
+  ruleVersion  Int        @default(1) @map("rule_version")
+  userCourse   UserCourse @relation(fields: [userCourseId], references: [id], onDelete: Cascade)
+
+  @@id([userCourseId, badge])
+  @@map("achievement_grants")
 }
 
 model LearningSession {
@@ -675,6 +721,7 @@ model AiConversation {
   outputTokens     Int                     @default(0) @map("output_tokens")
   estimatedCostUsd Decimal                 @default(0) @map("estimated_cost_usd") @db.Decimal(10, 6)
   summary          Json?
+  lessonContext    Json?                   @map("lesson_context")
   startedAt        DateTime                @default(now()) @map("started_at")
   completedAt      DateTime?               @map("completed_at")
   userCourse       UserCourse              @relation(fields: [userCourseId], references: [id], onDelete: Cascade)
@@ -804,6 +851,7 @@ model NotificationPreference {
   enabled         Boolean                @default(false)
   localTime       String                 @default("19:00") @map("local_time") @db.VarChar(5)
   timezone        String                 @default("UTC") @db.VarChar(100)
+  weekdays        Int[]                  @default([1, 2, 3, 4, 5, 6, 7])
   quietHoursStart String                 @default("22:00") @map("quiet_hours_start") @db.VarChar(5)
   quietHoursEnd   String                 @default("07:00") @map("quiet_hours_end") @db.VarChar(5)
   updatedAt       DateTime               @updatedAt @map("updated_at")
@@ -824,12 +872,22 @@ model NotificationDelivery {
   scheduledAt    DateTime                   @map("scheduled_at")
   sentAt         DateTime?                  @map("sent_at")
   failureCode    String?                    @map("failure_code") @db.VarChar(80)
+  providerTicket String?                    @map("provider_ticket") @db.VarChar(100)
+  pushToken      String?                    @map("push_token") @db.VarChar(150)
   createdAt      DateTime                   @default(now()) @map("created_at")
   user           User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
   preference     NotificationPreference     @relation(fields: [preferenceId], references: [id], onDelete: Cascade)
 
   @@index([status, scheduledAt])
   @@map("notification_deliveries")
+}
+
+model PushDevice {
+  userId String @id @map("user_id") @db.Uuid
+  token  String @unique @db.VarChar(150)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("push_devices")
 }
 
 model Subscription {

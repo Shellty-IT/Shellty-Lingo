@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { AnswerAssessmentService } from "./answer-assessment.service";
 import { ReviewService } from "./review.service";
 
 describe("review presentation preserves the learning task", () => {
@@ -53,6 +54,7 @@ describe("review presentation preserves the learning task", () => {
     const [item] = await new ReviewService(
       prisma as never,
       context as never,
+      new AnswerAssessmentService(),
     ).reviews("user", "en", "pl");
     expect(item).toMatchObject({
       sourceText: "We ___ at four.",

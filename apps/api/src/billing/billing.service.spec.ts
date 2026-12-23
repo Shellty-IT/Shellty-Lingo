@@ -51,11 +51,11 @@ describe("BillingService", () => {
     const service = new BillingService(prisma as never, environment as never);
 
     await expect(
-      service.assertAiMessageAllowed("user-1"),
+      service.assertWithinAiMessageLimit("user-1"),
     ).rejects.toMatchObject({ status: 429 });
   });
 
-  it("blocks another request when tutor and conversation spend reaches the daily budget", async () => {
+  it("reports a spent daily budget without blocking the learner's message limit", async () => {
     const prisma = {
       userProfile: { findUnique: vi.fn().mockResolvedValue(null) },
       userCourse: { findUnique: vi.fn() },
@@ -82,9 +82,10 @@ describe("BillingService", () => {
       { ...environment, AI_DAILY_BUDGET_USD: 8 } as never,
     );
 
+    await expect(service.withinDailyAiBudget()).resolves.toBe(false);
     await expect(
-      service.assertAiMessageAllowed("user-1"),
-    ).rejects.toMatchObject({ status: 503 });
+      service.assertWithinAiMessageLimit("user-1"),
+    ).resolves.toBeUndefined();
   });
 
   it("enforces the free AI limit on the server", async () => {
@@ -102,7 +103,7 @@ describe("BillingService", () => {
     const service = new BillingService(prisma as never, environment as never);
 
     await expect(
-      service.assertAiMessageAllowed("user-1"),
+      service.assertWithinAiMessageLimit("user-1"),
     ).rejects.toBeInstanceOf(HttpException);
   });
 

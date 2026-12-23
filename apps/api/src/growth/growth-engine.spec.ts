@@ -1,12 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
   buildTodayPlan,
-  calculateStreak,
+  calculateCalendarStreak,
+  localDateKey,
   localDayBounds,
   localDayRange,
+  shiftDateKey,
+  weekStartKey,
 } from "./growth-engine";
 
 describe("personalized plan engine", () => {
+  it("uses Monday in the course calendar and preserves streaks longer than a year", () => {
+    expect(weekStartKey("2026-11-08")).toBe("2026-11-02");
+    expect(weekStartKey("2026-11-09")).toBe("2026-11-09");
+    const today = "2026-11-09";
+    const activeDates = Array.from({ length: 400 }, (_, index) =>
+      shiftDateKey(today, -index - 1),
+    );
+    expect(calculateCalendarStreak(activeDates, today)).toBe(400);
+  });
   it("prioritizes overdue reviews and never exceeds the daily budget", () => {
     const plan = buildTodayPlan({
       language: "th",
@@ -63,23 +75,20 @@ describe("personalized plan engine", () => {
 
   it("counts a continuous streak ending yesterday", () => {
     expect(
-      calculateStreak(
-        [
-          new Date("2026-07-11T10:00:00Z"),
-          new Date("2026-07-12T10:00:00Z"),
-          new Date("2026-07-13T10:00:00Z"),
-        ],
-        new Date("2026-07-14T08:00:00Z"),
+      calculateCalendarStreak(
+        ["2026-07-11", "2026-07-12", "2026-07-13"],
+        "2026-07-14",
       ),
     ).toBe(3);
   });
 
   it("counts streaks by the learner's calendar date", () => {
     expect(
-      calculateStreak(
-        [new Date("2026-07-12T22:30:00Z"), new Date("2026-07-13T22:30:00Z")],
-        new Date("2026-07-14T21:00:00Z"),
-        "Europe/Warsaw",
+      calculateCalendarStreak(
+        ["2026-07-12T22:30:00Z", "2026-07-13T22:30:00Z"].map((instant) =>
+          localDateKey(new Date(instant), "Europe/Warsaw"),
+        ),
+        localDateKey(new Date("2026-07-14T21:00:00Z"), "Europe/Warsaw"),
       ),
     ).toBe(2);
   });

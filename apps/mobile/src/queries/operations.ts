@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  AccountExportResponse,
   NotificationKind,
   NotificationPreferenceContract,
   PrivacySettingsResponse,
 } from "@shellty/api-contracts";
 
 import { apiRequest } from "../api";
+import { saveAccountExport } from "../save-account-export";
 
 export function usePrivacySettings(token: string) {
   return useQuery({
@@ -25,6 +27,8 @@ export function useToggleNotification(token: string) {
       timezone: string;
       quietHoursStart: string;
       quietHoursEnd: string;
+      weekdays?: number[];
+      pushToken?: string;
     }) =>
       apiRequest<NotificationPreferenceContract>("/operations/notifications", {
         method: "PATCH",
@@ -48,22 +52,29 @@ export function useToggleNotification(token: string) {
   });
 }
 
-export function useRequestDataExport(token: string) {
+export function useRequestDataExport(token: string, userId: string) {
   return useMutation({
-    mutationFn: () =>
-      apiRequest<{ id: string; status: string }>("/auth/me/export", {
-        method: "POST",
-        token,
-      }),
+    mutationFn: async () => {
+      const result = await apiRequest<AccountExportResponse>(
+        "/auth/me/export",
+        {
+          method: "POST",
+          token,
+          expectedUserId: userId,
+        },
+      );
+      await saveAccountExport(result);
+    },
   });
 }
 
-export function useRequestAccountDeletion(token: string) {
+export function useRequestAccountDeletion(token: string, userId: string) {
   return useMutation({
     mutationFn: () =>
       apiRequest<{ id: string; scheduledFor: string }>("/auth/me", {
         method: "DELETE",
         token,
+        expectedUserId: userId,
       }),
   });
 }

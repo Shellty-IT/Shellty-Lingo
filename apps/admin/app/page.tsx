@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { SessionResponse } from "@shellty/api-contracts";
+import { useEffect, useMemo, useState } from "react";
+
+import { apiUrl, useStaffSession } from "./use-staff-session";
 
 type Revision = {
   id: string;
@@ -57,26 +58,6 @@ type Health = {
   version: string;
 };
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/v1";
-
-const apiError = async (response: Response): Promise<string> => {
-  try {
-    const body = (await response.json()) as {
-      error?: { message?: string; correlationId?: string };
-    };
-    if (body.error?.message)
-      return `${body.error.message}${
-        body.error.correlationId ? ` (ID: ${body.error.correlationId})` : ""
-      }`;
-  } catch {
-    // A stable fallback keeps upstream HTML errors out of the interface.
-  }
-  return `API zwróciło błąd ${response.status}.`;
-};
-
-const isStaffSession = (value: SessionResponse): boolean =>
-  value.user.role === "editor" || value.user.role === "admin";
-
 const statusLabel: Record<string, string> = {
   draft: "Szkic",
   review: "W recenzji",
@@ -85,9 +66,7 @@ const statusLabel: Record<string, string> = {
 };
 
 export default function Home() {
-  const [session, setSession] = useState<SessionResponse | null>(null);
-  const sessionRef = useRef<SessionResponse | null>(null);
-  const refreshRef = useRef<Promise<SessionResponse> | null>(null);
+  const { session, request, signIn, signOut } = useStaffSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [courses, setCourses] = useState<Course[]>([]);
@@ -97,83 +76,25 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const rememberSession = (value: SessionResponse | null) => {
-    sessionRef.current = value;
-    setSession(value);
-  };
-
-  const perform = (path: string, accessToken: string, init: RequestInit = {}) =>
-    fetch(`${apiUrl}${path}`, {
-      ...init,
-      headers: {
-        accept: "application/json",
-        authorization: `Bearer ${accessToken}`,
-        ...(init.body ? { "content-type": "application/json" } : {}),
-        ...init.headers,
-      },
-    });
-
-  const request = async <T,>(
-    path: string,
-    init: RequestInit = {},
-  ): Promise<T> => {
-    let current = sessionRef.current;
-    if (!current) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
-    let response = await perform(path, current.accessToken, init);
-    if (response.status === 401) {
-      const latest = sessionRef.current;
-      if (latest && latest.refreshToken !== current.refreshToken) {
-        current = latest;
-      } else {
-        // Workspace and report requests run in parallel. Share one refresh so
-        // rotating the same token twice cannot trigger reuse detection and
-        // revoke the newly issued session family.
-        refreshRef.current ??= (async () => {
-          const refreshed = await fetch(`${apiUrl}/auth/refresh`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ refreshToken: current.refreshToken }),
-          });
-          if (!refreshed.ok)
-            throw new Error("Sesja wygasła. Zaloguj się ponownie.");
-          return (await refreshed.json()) as SessionResponse;
-        })().finally(() => {
-          refreshRef.current = null;
-        });
-        try {
-          current = await refreshRef.current;
-        } catch (reason) {
-          rememberSession(null);
-          throw reason;
-        }
-      }
-      if (!isStaffSession(current)) {
-        rememberSession(null);
-        throw new Error("Konto nie ma dostępu do panelu.");
-      }
-      rememberSession(current);
-      response = await perform(path, current.accessToken, init);
-    }
-    if (!response.ok) throw new Error(await apiError(response));
-    if (response.status === 204) return undefined as T;
-    return response.json() as Promise<T>;
-  };
-
-  const loadWorkspace = async () => {
+  const runAction = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      const [workspace, pendingReports] = await Promise.all([
-        request<Course[]>("/content/admin/workspace"),
-        request<ConversationReport[]>("/content/admin/conversation-reports"),
-      ]);
-      setCourses(workspace);
-      setReports(pendingReports);
+      await action();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Nieznany błąd.");
     } finally {
       setBusy(false);
     }
+  };
+
+  const fetchWorkspace = async () => {
+    const [workspace, pendingReports] = await Promise.all([
+      request<Course[]>("/content/admin/workspace"),
+      request<ConversationReport[]>("/content/admin/conversation-reports"),
+    ]);
+    setCourses(workspace);
+    setReports(pendingReports);
   };
 
   useEffect(() => {
@@ -185,55 +106,24 @@ export default function Home() {
       .catch(() => setHealth(null));
   }, []);
 
-  const login = async (event: React.FormEvent) => {
+  const login = (event: React.FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await fetch(`${apiUrl}/auth/login`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      if (!response.ok) throw new Error(await apiError(response));
-      const next = (await response.json()) as SessionResponse;
-      if (!isStaffSession(next)) {
-        void fetch(`${apiUrl}/auth/logout`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ refreshToken: next.refreshToken }),
-        });
-        throw new Error("To konto nie ma roli editor ani admin.");
-      }
-      rememberSession(next);
-      await loadWorkspace();
-    } catch (reason) {
-      rememberSession(null);
-      setError(reason instanceof Error ? reason.message : "Nieznany błąd.");
-    } finally {
-      setBusy(false);
-    }
+    return runAction(async () => {
+      await signIn(email, password);
+      await fetchWorkspace();
+    });
   };
 
   const logout = async () => {
-    const current = sessionRef.current;
-    rememberSession(null);
     setCourses([]);
     setReports([]);
-    if (current)
-      await fetch(`${apiUrl}/auth/logout`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ refreshToken: current.refreshToken }),
-      }).catch(() => undefined);
+    await signOut();
   };
 
-  const workflow = async (
+  const workflow = (
     revisionId: string,
     action: "submit" | "approve" | "return" | "publish",
   ) => {
-    setBusy(true);
-    setError(null);
     setNotice(null);
     const path =
       action === "submit"
@@ -241,7 +131,7 @@ export default function Home() {
         : action === "publish"
           ? `/content/admin/revisions/${revisionId}/publish`
           : `/content/admin/revisions/${revisionId}/review`;
-    try {
+    return runAction(async () => {
       await request(path, {
         method: "POST",
         ...(action === "approve" || action === "return"
@@ -265,12 +155,8 @@ export default function Home() {
               ? "Wersja wróciła do edycji."
               : "Wersja została opublikowana.",
       );
-      await loadWorkspace();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Nieznany błąd.");
-    } finally {
-      setBusy(false);
-    }
+      await fetchWorkspace();
+    });
   };
 
   const lessons = useMemo(
@@ -398,7 +284,7 @@ export default function Home() {
             <button
               className="secondary"
               type="button"
-              onClick={() => void loadWorkspace()}
+              onClick={() => void runAction(fetchWorkspace)}
               disabled={busy}
             >
               Odśwież

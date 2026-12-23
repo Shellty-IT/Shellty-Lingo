@@ -7,6 +7,23 @@ import {
 } from "./operations-engine";
 
 describe("notification scheduling", () => {
+  it("uses the selected local weekdays after the clock changes", () => {
+    const preference = {
+      enabled: true,
+      timezone: "Europe/Warsaw",
+      localTime: "19:00",
+      quietHoursStart: "22:00",
+      quietHoursEnd: "07:00",
+      weekdays: [7],
+    };
+    expect(
+      shouldQueueNotification(new Date("2026-10-25T18:00:00Z"), preference),
+    ).toEqual({ queue: true, localDate: "2026-10-25" });
+    expect(
+      shouldQueueNotification(new Date("2026-10-26T18:00:00Z"), preference)
+        .queue,
+    ).toBe(false);
+  });
   it("uses the learner timezone across a daylight-saving boundary", () => {
     expect(
       zonedClock(new Date("2026-03-29T17:00:00Z"), "Europe/Warsaw"),

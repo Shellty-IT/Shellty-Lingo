@@ -31,6 +31,7 @@ import { SignJWT, jwtVerify } from "jose";
 
 import { API_ENVIRONMENT, AppLogger } from "../core/app-logger";
 import { PrismaService } from "../core/prisma.service";
+import { hasPrismaCode } from "../core/type-guards";
 
 export type TokenPayload = { sub: string; role: AuthUser["role"] };
 const TOKEN_ISSUER = "shellty-api";
@@ -38,11 +39,6 @@ const TOKEN_AUDIENCE = "shellty-clients";
 const validCourses = new Set<CourseLanguage>(["en", "th"]);
 const validRoles = new Set<AuthUser["role"]>(["learner", "editor", "admin"]);
 const scrypt = promisify(scryptCallback);
-const hasPrismaCode = (error: unknown, code: string): boolean =>
-  typeof error === "object" &&
-  error !== null &&
-  "code" in error &&
-  error.code === code;
 
 @Injectable()
 export class AuthService {
@@ -294,42 +290,9 @@ export class AuthService {
       level: course.currentLevel as UpdateCourseLevelResponse["level"],
     };
   }
-  async requestExport(id: string): Promise<{ id: string; status: string }> {
-    const pending = await this.prisma.dataExportRequest.findFirst({
-      where: { userId: id, status: { in: ["pending", "processing"] } },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, status: true },
-    });
-    if (pending) return pending;
-    const result = await this.prisma.dataExportRequest.create({
-      data: { userId: id },
-      select: { id: true, status: true },
-    });
-    await this.audit(id, "data_export_requested");
-    return result;
-  }
-  async requestDeletion(
-    id: string,
-  ): Promise<{ id: string; scheduledFor: string }> {
-    const pending = await this.prisma.accountDeletionRequest.findFirst({
-      where: { userId: id, status: { in: ["pending", "processing"] } },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, scheduledFor: true },
-    });
-    if (pending)
-      return {
-        id: pending.id,
-        scheduledFor: pending.scheduledFor.toISOString(),
-      };
-    const scheduledFor = new Date(Date.now() + 14 * 86400000);
-    const result = await this.prisma.accountDeletionRequest.create({
-      data: { userId: id, scheduledFor },
-    });
-    await this.audit(id, "account_deletion_requested");
-    return { id: result.id, scheduledFor: scheduledFor.toISOString() };
-  }
   async verifyAccess(token?: string): Promise<TokenPayload> {
     if (!token) throw new UnauthorizedException();
+    let verified: TokenPayload;
     try {
       const { payload } = await jwtVerify(token, this.accessSecret, {
         algorithms: ["HS256"],
@@ -342,10 +305,16 @@ export class AuthService {
         !validRoles.has(role as AuthUser["role"])
       )
         throw new Error();
-      return { sub: payload.sub, role: role as AuthUser["role"] };
+      verified = { sub: payload.sub, role: role as AuthUser["role"] };
     } catch {
       throw new UnauthorizedException();
     }
+    const account = await this.prisma.user.findUnique({
+      where: { id: verified.sub },
+      select: { role: true },
+    });
+    if (!account) throw new UnauthorizedException();
+    return { sub: verified.sub, role: account.role };
   }
   private async issue(
     user: {

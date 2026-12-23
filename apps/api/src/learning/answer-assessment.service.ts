@@ -1,3 +1,4 @@
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import type {
   AnswerAssessmentMetadata,
   AnswerNormalizationPolicy,
@@ -5,15 +6,19 @@ import type {
   InterfaceLocale,
 } from "@shellty/api-contracts";
 import { normalizeAnswer } from "@shellty/api-contracts";
-import type {
-  CompositeTypedAnswerAssessor,
-  TypedAnswerAssessmentResult,
+import {
+  TYPED_ANSWER_AI_PROVIDER,
+  type CompositeTypedAnswerAssessor,
+  type TypedAnswerAssessmentResult,
 } from "../ai/ai-answer-assessment";
 import { moderateText } from "../ai/ai-provider";
 import { estimatedTokenCostUsd } from "../ai/ai-cost";
 
+@Injectable()
 export class AnswerAssessmentService {
   constructor(
+    @Optional()
+    @Inject(TYPED_ANSWER_AI_PROVIDER)
     private readonly assessor?: CompositeTypedAnswerAssessor | null,
   ) {}
 

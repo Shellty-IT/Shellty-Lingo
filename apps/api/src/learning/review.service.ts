@@ -1,9 +1,4 @@
-import {
-  ConflictException,
-  Inject,
-  Injectable,
-  Optional,
-} from "@nestjs/common";
+import { ConflictException, Injectable } from "@nestjs/common";
 import type {
   ReviewQueueItem,
   ReviewRating,
@@ -12,25 +7,25 @@ import type {
 
 import { PrismaService } from "../core/prisma.service";
 import {
-  TYPED_ANSWER_AI_PROVIDER,
-  type CompositeTypedAnswerAssessor,
-} from "../ai/ai-answer-assessment";
-import { moderateText } from "../ai/ai-provider";
-import { SRS_ALGORITHM_VERSION, scheduleReview } from "./learning-engine";
-import {
-  LearningContext,
   invalid,
-  isRecord,
   notFound,
   parseIdempotencyKey,
   parseLanguage,
   parseLocale,
+  idempotencyConflict,
+} from "../core/request-input";
+import { isRecord } from "../core/type-guards";
+import { lockActivityCourse, recordMotivation } from "../growth/motivation";
+import { moderateText } from "../ai/ai-provider";
+import { SRS_ALGORITHM_VERSION, scheduleReview } from "./learning-engine";
+import {
+  LearningContext,
   toReviewQueueItem,
   requestHash,
-  idempotencyConflict,
 } from "./learning-support";
 
 import { AnswerAssessmentService } from "./answer-assessment.service";
+import { localizedOptions, textOptions, textValues } from "./exercise-content";
 
 const reviewRatings = new Set<ReviewRating>(["again", "hard", "good", "easy"]);
 
@@ -51,36 +46,6 @@ type ReviewVocabulary = {
   definition: string;
 };
 
-const textOptions = (value: unknown): Array<{ id: string; text: string }> =>
-  Array.isArray(value)
-    ? value.flatMap((option) =>
-        isRecord(option) &&
-        typeof option["id"] === "string" &&
-        typeof option["text"] === "string"
-          ? [{ id: option["id"], text: option["text"] }]
-          : [],
-      )
-    : [];
-
-const localizedOptions = (
-  options: unknown,
-  serializedTranslation?: string,
-): unknown => {
-  if (!serializedTranslation || !Array.isArray(options)) return options;
-  try {
-    const translated = JSON.parse(serializedTranslation) as unknown;
-    const base = textOptions(options);
-    const localized = textOptions(translated);
-    const baseIds = new Set(base.map((option) => option.id));
-    return localized.length === base.length &&
-      localized.every((option) => baseIds.has(option.id))
-      ? localized
-      : options;
-  } catch {
-    return options;
-  }
-};
-
 const answerTexts = (
   exercise: ReviewExercise,
   fallback: string | null,
@@ -91,11 +56,7 @@ const answerTexts = (
   const correct =
     typeof answer["correct"] === "string"
       ? [answer["correct"]]
-      : Array.isArray(answer["correct"])
-        ? answer["correct"].filter(
-            (value): value is string => typeof value === "string",
-          )
-        : [];
+      : textValues(answer["correct"]);
 
   if (
     (exercise.type === "single_choice" || exercise.type === "listening") &&
@@ -111,11 +72,7 @@ const answerTexts = (
   )
     return { mode: "multiple_choice", options, correctOptionIds: correct };
 
-  const accepted = Array.isArray(answer["accepted"])
-    ? answer["accepted"].filter(
-        (value): value is string => typeof value === "string",
-      )
-    : [];
+  const accepted = textValues(answer["accepted"]);
   const optionText = new Map(options.map((option) => [option.id, option.text]));
   const ordered = correct.map((id) => optionText.get(id) ?? id).join(" ");
   const pairs = isRecord(answer["pairs"])
@@ -289,9 +246,7 @@ export class ReviewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly context: LearningContext,
-    @Optional()
-    @Inject(TYPED_ANSWER_AI_PROVIDER)
-    private readonly typedAnswerAssessor?: CompositeTypedAnswerAssessor | null,
+    private readonly answerAssessment: AnswerAssessmentService,
   ) {}
 
   async assess(
@@ -325,9 +280,7 @@ export class ReviewService {
       item.exerciseType && item.exerciseType !== "typed_answer"
         ? "gap_fill"
         : "typed_answer";
-    const outcome = await new AnswerAssessmentService(
-      this.typedAnswerAssessor,
-    ).assess({
+    const outcome = await this.answerAssessment.assess({
       exerciseType,
       answerLanguage:
         item.answerLanguage ??
@@ -515,7 +468,9 @@ export class ReviewService {
               locale,
               language,
             )
-        : item.sourceText;
+        : item.sourceKey.startsWith("conversation:")
+          ? `${{ pl: "Popraw zdanie", en: "Correct the sentence", th: "แก้ไขประโยค" }[locale]}: ${item.sourceText}`
+          : item.sourceText;
       const expression =
         quotedExpression(sourceText) ?? vocabulary?.term ?? sourceText;
       const explanation =
@@ -570,7 +525,10 @@ export class ReviewService {
         ...(exercise
           ? { exerciseType: exercise.type as ReviewQueueItem["exerciseType"] }
           : {}),
-        answerLanguage: exercise ? language : locale,
+        answerLanguage:
+          exercise || item.sourceKey.startsWith("conversation:")
+            ? language
+            : locale,
         normalizationPolicy:
           exercise?.type === "gap_fill"
             ? ("gap-v2" as const)
@@ -696,6 +654,9 @@ export class ReviewService {
     const next = scheduleReview(item, rating, now);
     try {
       await this.prisma.$transaction(async (transaction) => {
+        const course = await lockActivityCourse(transaction, item.userCourseId);
+        if (course.currentLevel !== item.level)
+          throw notFound("REVIEW_ITEM_NOT_FOUND", "Review not found.");
         const claimed = await transaction.reviewItem.updateMany({
           where: {
             id: itemId,
@@ -720,7 +681,7 @@ export class ReviewService {
             code: "REVIEW_ALREADY_UPDATED",
             message: "This review was already updated. Refresh the queue.",
           });
-        await transaction.reviewAttempt.create({
+        const attempt = await transaction.reviewAttempt.create({
           data: {
             reviewItemId: itemId,
             idempotencyKey,
@@ -731,8 +692,19 @@ export class ReviewService {
             nextDueAt: next.dueAt,
             intervalMinutes: next.intervalMinutes,
             algorithmVersion: SRS_ALGORITHM_VERSION,
+            reviewedAt: now,
           },
         });
+        await recordMotivation(
+          transaction,
+          course,
+          {
+            kind: "review",
+            id: attempt.id,
+            vocabulary: Boolean(item.vocabularyId),
+          },
+          now,
+        );
       });
     } catch (error) {
       // A parallel retry may have committed while this request was claiming

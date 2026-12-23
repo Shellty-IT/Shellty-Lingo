@@ -6,7 +6,7 @@ import type { TranslationMap } from "@shellty/i18n";
 import { StatePanel } from "../ui/state-panel";
 import { SpeechRateControl, type SpeechRate } from "../ui/speech-rate-control";
 import { PrimaryButton, SmallButton } from "./shared";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
 
 export function DictionarySheet({
   selection,
@@ -33,6 +33,7 @@ export function DictionarySheet({
   onRateChange: (rate: SpeechRate) => void;
   onSave: () => void;
 }) {
+  const styles = useStyles();
   return (
     <Modal
       animationType="slide"

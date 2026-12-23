@@ -4,7 +4,6 @@ import {
   Image,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -19,8 +18,9 @@ import {
   locales,
 } from "@shellty/i18n";
 import type { CourseLanguage } from "@shellty/api-contracts";
-import { colors, radii, spacing, typography } from "@shellty/ui";
-import logoImage from "../assets/logo.png";
+import { deviceTimeZone } from "../src/device-time-zone";
+import { radii, spacing, typography } from "@shellty/ui";
+import { MajaPortrait } from "../src/ui/learning-illustrations";
 import { ApiRequestError, apiRequest } from "../src/api";
 import {
   logoutSession,
@@ -31,6 +31,9 @@ import {
 } from "../src/session";
 import { ProductHome } from "../src/product-home";
 import { sendTelemetry } from "../src/queries/release";
+import { useTheme, createThemedStyles } from "../src/ui/theme";
+import { PrimaryButton } from "../src/ui/primary-button";
+import shelltyLogo from "../assets/logo.png";
 
 type Screen = "welcome" | "auth" | "locale" | "course" | "goal" | "home";
 type FieldErrors = { name?: string; email?: string; password?: string };
@@ -63,6 +66,7 @@ function Field({
   error?: string;
   children: React.ReactNode;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -79,6 +83,8 @@ function Field({
 }
 
 export default function App() {
+  const styles = useStyles();
+  const { colors, mode } = useTheme();
   const [session, setSession] = useState<StoredSession | null>(null);
   const [screen, setScreen] = useState<Screen>("welcome");
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
@@ -180,7 +186,7 @@ export default function App() {
           language: course,
           goal,
           dailyMinutes,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+          timezone: deviceTimeZone(),
         },
       });
       const current = (await readSession()) ?? session;
@@ -210,7 +216,7 @@ export default function App() {
         token: session.accessToken,
         body: {
           language,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+          timezone: deviceTimeZone(),
         },
       },
     );
@@ -225,28 +231,31 @@ export default function App() {
       source: "home_header",
     });
   };
-  const button = (label: string, onPress: () => void, secondary = false) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        secondary && styles.buttonSecondary,
-        pressed && styles.pressed,
-      ]}
-    >
-      <Text
-        style={[
-          styles.buttonText,
-          secondary && styles.buttonSecondaryText,
-          locale === "th" && styles.thai,
-        ]}
+  const button = (label: string, onPress: () => void, secondary = false) =>
+    !secondary ? (
+      <PrimaryButton
+        label={label}
+        onPress={onPress}
+        brand={screen === "welcome"}
+      />
+    ) : (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={onPress}
+        style={({ pressed }) => [styles.button, pressed && styles.pressed]}
       >
-        {label}
-      </Text>
-    </Pressable>
-  );
+        <Text
+          style={[
+            styles.buttonText,
+            screen === "welcome" && styles.welcomeButtonText,
+            locale === "th" && styles.thai,
+          ]}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    );
   const select = (
     label: string,
     active: boolean,
@@ -284,9 +293,10 @@ export default function App() {
   if (screen === "home" && session)
     return (
       <SafeAreaView style={styles.safe}>
-        <StatusBar style="dark" />
+        <StatusBar style={mode === "dark" ? "light" : "dark"} />
         <View style={styles.homeFrame}>
           <ProductHome
+            userId={session.user.id}
             token={session.accessToken}
             locale={locale}
             language={course}
@@ -300,8 +310,12 @@ export default function App() {
     );
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar style={screen === "welcome" ? "light" : "dark"} />
+    <SafeAreaView
+      style={[styles.safe, screen === "welcome" && styles.welcomeSafe]}
+    >
+      <StatusBar
+        style={screen === "welcome" || mode === "dark" ? "light" : "dark"}
+      />
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
@@ -312,15 +326,21 @@ export default function App() {
         {screen === "welcome" ? (
           <>
             <View style={styles.logo}>
-              <Image
-                source={logoImage}
-                style={styles.logoImage}
-                resizeMode="contain"
-                accessible={false}
-              />
-              <Text style={styles.brand}>
-                Shellty <Text style={styles.brandAccent}>Lingo</Text>
-              </Text>
+              <View style={styles.welcomePortrait}>
+                <MajaPortrait scene="welcome" width={156} />
+              </View>
+              <View style={styles.brandLockup}>
+                <Image
+                  source={shelltyLogo}
+                  style={styles.brandMark}
+                  resizeMode="contain"
+                  accessible={false}
+                  aria-hidden
+                />
+                <Text accessibilityRole="header" style={styles.brand}>
+                  Shellty <Text style={styles.brandAccent}>Lingo</Text>
+                </Text>
+              </View>
               <Text style={styles.welcomeText}>{copy.welcome}</Text>
             </View>
             {button(copy.start, () => {
@@ -555,7 +575,7 @@ export default function App() {
     </SafeAreaView>
   );
 }
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => ({
   safe: { flex: 1, backgroundColor: colors.backgroundApp },
   loadingScreen: { alignItems: "center", justifyContent: "center" },
   page: {
@@ -566,25 +586,50 @@ const styles = StyleSheet.create({
   },
   homeFrame: {
     flex: 1,
-    padding: spacing[6],
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
     backgroundColor: colors.backgroundApp,
   },
+  welcomeSafe: { backgroundColor: colors.brandPanel },
   welcome: {
-    backgroundColor: colors.backgroundInverse,
+    backgroundColor: colors.brandPanel,
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
     justifyContent: "flex-end",
     paddingBottom: spacing[8],
   },
-  logo: { flex: 1, alignItems: "center", justifyContent: "center" },
-  logoImage: {
-    width: 190,
-    height: 155,
-    marginBottom: spacing[4],
+  logo: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing[3],
+    paddingVertical: spacing[5],
   },
-  brand: { ...typography.display, color: colors.textInverse },
-  brandAccent: { color: colors.accentSky },
+  brandLockup: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing[2],
+  },
+  welcomePortrait: {
+    padding: 4,
+    borderWidth: 1,
+    borderColor: "#294D69",
+    borderRadius: radii.xl,
+    backgroundColor: "#0F243A",
+  },
+  brand: {
+    ...typography.display,
+    fontSize: 27,
+    color: colors.brandPanelText,
+  },
+  brandAccent: { color: colors.brandCyan },
+  brandMark: { width: 54, height: 46 },
   welcomeText: {
     ...typography.body,
-    color: colors.textOnInverseMuted,
+    color: colors.brandPanelMuted,
     marginTop: spacing[3],
     textAlign: "center",
   },
@@ -631,22 +676,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingRight: spacing[3],
   },
-  revealText: { ...typography.body, fontSize: 14, color: colors.actionPrimary },
+  revealText: { ...typography.body, fontSize: 14, color: colors.textAction },
   button: {
     minHeight: 54,
     borderRadius: radii.lg,
-    backgroundColor: colors.actionPrimary,
+    borderWidth: 1,
+    borderColor: colors.borderDefault,
     justifyContent: "center",
     alignItems: "center",
     paddingHorizontal: spacing[4],
   },
-  buttonSecondary: {
-    backgroundColor: "transparent",
-    borderWidth: 1,
-    borderColor: colors.borderDefault,
-  },
-  buttonText: { ...typography.title, color: colors.textInverse },
-  buttonSecondaryText: { color: colors.actionPrimary },
+  buttonText: { ...typography.title, color: colors.textAction },
+  welcomeButtonText: { color: colors.brandPanelText },
   option: {
     minHeight: 68,
     borderWidth: 1,
@@ -671,7 +712,7 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginTop: 2,
   },
-  check: { color: colors.actionPrimary, fontSize: 22 },
+  check: { color: colors.textAction, fontSize: 22 },
   label: {
     ...typography.title,
     color: colors.textPrimary,
@@ -681,4 +722,4 @@ const styles = StyleSheet.create({
   error: { ...typography.body, color: colors.error, fontSize: 13 },
   pressed: { opacity: 0.8 },
   thai: { fontFamily: typography.thai.fontFamily },
-});
+}));

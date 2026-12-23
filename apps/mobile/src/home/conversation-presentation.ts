@@ -1,7 +1,4 @@
-import type {
-  ConversationSessionResponse,
-  ConversationSummary,
-} from "@shellty/api-contracts";
+import type { ConversationSessionResponse } from "@shellty/api-contracts";
 
 export function conversationProgress(
   conversation: ConversationSessionResponse,
@@ -20,10 +17,4 @@ export function conversationProgress(
     limitReached:
       conversation.remainingMessages <= 0 || conversation.status === "blocked",
   };
-}
-
-export function summarySectionCount(summary: ConversationSummary): number {
-  return [summary.strengths, summary.corrections, summary.newWords].filter(
-    (items) => items.length > 0,
-  ).length;
 }

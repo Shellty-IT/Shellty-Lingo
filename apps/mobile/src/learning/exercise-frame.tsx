@@ -1,8 +1,19 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { AccessibilityInfo, findNodeHandle, Text, View } from "react-native";
+import {
+  AccessibilityInfo,
+  findNodeHandle,
+  Platform,
+  Text,
+  View,
+} from "react-native";
 import type { InterfaceLocale, LearnerExercise } from "@shellty/api-contracts";
 import type { TranslationMap } from "@shellty/i18n";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
+import {
+  ExercisePet,
+  MajaPortrait,
+  exercisePets,
+} from "../ui/learning-illustrations";
 
 export function ExerciseFrame({
   exercise,
@@ -19,8 +30,10 @@ export function ExerciseFrame({
   showOriginalInstruction?: boolean;
   children: ReactNode;
 }) {
+  const styles = useStyles();
   const heading = useRef<Text>(null);
   useEffect(() => {
+    if (Platform.OS === "web") return;
     let active = true;
     const timer = setTimeout(() => {
       const tag = heading.current ? findNodeHandle(heading.current) : null;
@@ -35,16 +48,27 @@ export function ExerciseFrame({
     };
   }, [exercise.id]);
   const count = exercise.responseConstraints?.selectionCount;
+  const pet = exercisePets[exercise.type];
   return (
     <View style={styles.flow}>
-      <Text
-        ref={heading}
-        accessible
-        accessibilityRole="header"
-        style={styles.exerciseInstruction}
-      >
-        {instruction}
-      </Text>
+      <View style={styles.exerciseGuide}>
+        {pet ? (
+          <ExercisePet name={pet} />
+        ) : (
+          <MajaPortrait scene="exercise" width={48} />
+        )}
+        <View style={styles.exerciseGuideText}>
+          <Text style={styles.exerciseGuideName}>{pet ?? "Maja"}</Text>
+          <Text
+            ref={heading}
+            accessible
+            accessibilityRole="header"
+            style={styles.exerciseInstruction}
+          >
+            {instruction}
+          </Text>
+        </View>
+      </View>
       {exercise.learningObjective ? (
         <Text style={styles.detail}>{exercise.learningObjective}</Text>
       ) : null}

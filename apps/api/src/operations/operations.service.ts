@@ -8,6 +8,7 @@ import { AppLogger } from "../core/app-logger";
 import {
   isValidTime,
   isValidTimezone,
+  isQuietTime,
   shouldQueueNotification,
 } from "./operations-engine";
 import { PrismaService } from "../core/prisma.service";
@@ -18,6 +19,9 @@ const kinds: NotificationKind[] = [
   "product_updates",
 ];
 const policyVersion = "2026-07-15";
+const validPushToken = (value: unknown): value is string =>
+  typeof value === "string" &&
+  /^(?:Exponent|Expo)PushToken\[[a-zA-Z0-9_-]{10,120}\]$/.test(value);
 
 @Injectable()
 export class OperationsService {
@@ -27,7 +31,16 @@ export class OperationsService {
   ) {}
 
   async privacySettings(userId: string): Promise<PrivacySettingsResponse> {
-    const preferences = await this.ensurePreferences(userId);
+    const [preferences, learningReminderAvailable, deletion] =
+      await Promise.all([
+        this.ensurePreferences(userId),
+        this.hasLearningActivity(userId),
+        this.prisma.accountDeletionRequest.findFirst({
+          where: { userId, status: { in: ["pending", "processing"] } },
+          orderBy: { scheduledFor: "asc" },
+          select: { scheduledFor: true },
+        }),
+      ]);
     return {
       policyVersion,
       termsVersion: policyVersion,
@@ -35,6 +48,8 @@ export class OperationsService {
       diagnosticLogRetentionDays: 30,
       exportLinkRetentionHours: 24,
       preferences: preferences.map((item) => this.contract(item)),
+      learningReminderAvailable,
+      deletionScheduledFor: deletion?.scheduledFor.toISOString(),
     };
   }
 
@@ -47,6 +62,8 @@ export class OperationsService {
       timezone?: string;
       quietHoursStart?: string;
       quietHoursEnd?: string;
+      weekdays?: number[];
+      pushToken?: string;
     },
   ): Promise<NotificationPreferenceContract> {
     if (!kinds.includes(input.kind as NotificationKind))
@@ -68,8 +85,45 @@ export class OperationsService {
       });
     const kind = input.kind as NotificationKind;
     const enabled = input.enabled === true;
-    const [preference] = await this.prisma.$transaction([
-      this.prisma.notificationPreference.upsert({
+    if (
+      kind === "learning_reminder" &&
+      enabled &&
+      isQuietTime(localTime, quietHoursStart, quietHoursEnd)
+    )
+      throw new BadRequestException({
+        code: "REMINDER_IN_QUIET_HOURS",
+        message: "Choose a reminder time outside quiet hours.",
+      });
+    if (
+      input.weekdays !== undefined &&
+      (!Array.isArray(input.weekdays) ||
+        !input.weekdays.length ||
+        input.weekdays.some(
+          (day) => !Number.isInteger(day) || day < 1 || day > 7,
+        ))
+    )
+      throw new BadRequestException("Choose at least one valid reminder day.");
+    const weekdays =
+      input.weekdays && [...new Set(input.weekdays)].sort((a, b) => a - b);
+    const pushToken = input.pushToken;
+    if (
+      pushToken !== undefined &&
+      (kind !== "learning_reminder" || !enabled || !validPushToken(pushToken))
+    )
+      throw new BadRequestException("Invalid learning reminder device.");
+
+    if (
+      kind === "learning_reminder" &&
+      enabled &&
+      !(await this.hasLearningActivity(userId))
+    )
+      throw new BadRequestException({
+        code: "REMINDER_NEEDS_ACTIVITY",
+        message: "Finish a learning activity before enabling reminders.",
+      });
+
+    const preference = await this.prisma.$transaction(async (transaction) => {
+      const preference = await transaction.notificationPreference.upsert({
         where: { userId_kind: { userId, kind } },
         update: {
           enabled,
@@ -77,6 +131,7 @@ export class OperationsService {
           timezone,
           quietHoursStart,
           quietHoursEnd,
+          ...(weekdays ? { weekdays } : {}),
         },
         create: {
           userId,
@@ -86,26 +141,58 @@ export class OperationsService {
           timezone,
           quietHoursStart,
           quietHoursEnd,
+          ...(weekdays ? { weekdays } : {}),
         },
-      }),
-      this.prisma.consent.create({
+      });
+      if (pushToken) {
+        await transaction.pushDevice.deleteMany({
+          where: { token: pushToken, userId: { not: userId } },
+        });
+        await transaction.pushDevice.upsert({
+          where: { userId },
+          create: { userId, token: pushToken },
+          update: { token: pushToken },
+        });
+      } else if (kind === "learning_reminder" && !enabled) {
+        await transaction.pushDevice.deleteMany({ where: { userId } });
+      }
+      await transaction.consent.create({
         data: {
           userId,
           key: `notification:${kind}`,
           granted: enabled,
           version: policyVersion,
         },
-      }),
-      this.prisma.auditLog.create({
+      });
+      await transaction.auditLog.create({
         data: {
           userId,
           event: enabled
             ? `notification_${kind}_enabled`
             : `notification_${kind}_disabled`,
         },
-      }),
-    ]);
+      });
+      return preference;
+    });
     return this.contract(preference);
+  }
+
+  private async hasLearningActivity(userId: string) {
+    return Boolean(
+      await this.prisma.dailyActivity.findFirst({
+        where: { userCourse: { userId }, qualifiedAt: { not: null } },
+        select: { localDate: true },
+      }),
+    );
+  }
+
+  async revokeDevice(userId: string, pushToken?: string) {
+    if (!validPushToken(pushToken))
+      throw new BadRequestException("Invalid device.");
+    await this.prisma.pushDevice.deleteMany({
+      where: { userId, token: pushToken },
+    });
+    return { revoked: true };
   }
 
   async support(
@@ -137,26 +224,23 @@ export class OperationsService {
 
   async queueDueNotifications(now = new Date()): Promise<{ queued: number }> {
     const preferences = await this.prisma.notificationPreference.findMany({
-      where: { enabled: true },
+      where: { enabled: true, kind: { not: "learning_reminder" } },
     });
     let queued = 0;
     for (const preference of preferences) {
       const decision = shouldQueueNotification(now, preference);
       if (!decision.queue) continue;
       const idempotencyKey = `${preference.userId}:${preference.kind}:${decision.localDate}`;
-      const exists = await this.prisma.notificationDelivery.findUnique({
-        where: { idempotencyKey },
-      });
-      if (exists) continue;
-      await this.prisma.notificationDelivery.create({
+      const inserted = await this.prisma.notificationDelivery.createMany({
         data: {
           userId: preference.userId,
           preferenceId: preference.id,
           idempotencyKey,
           scheduledAt: now,
         },
+        skipDuplicates: true,
       });
-      queued += 1;
+      queued += inserted.count;
     }
     this.logger.log({ event: "notifications_queued", queued }, "Operations");
     return { queued };
@@ -210,6 +294,7 @@ export class OperationsService {
     enabled: boolean;
     localTime: string;
     timezone: string;
+    weekdays: number[];
     quietHoursStart: string;
     quietHoursEnd: string;
   }): NotificationPreferenceContract {
@@ -218,6 +303,7 @@ export class OperationsService {
       enabled: preference.enabled,
       localTime: preference.localTime,
       timezone: preference.timezone,
+      weekdays: preference.weekdays,
       quietHours: {
         start: preference.quietHoursStart,
         end: preference.quietHoursEnd,

@@ -1,14 +1,29 @@
 import { useEffect, useRef } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { CourseLanguage, InterfaceLocale } from "@shellty/api-contracts";
+import type {
+  CourseLanguage,
+  InterfaceLocale,
+  TodayPlanItemKind,
+} from "@shellty/api-contracts";
 import type { TranslationMap } from "@shellty/i18n";
 
 import type { LearningIntent } from "../learning-intent";
 import { useTodayPlan } from "../queries/growth";
 import { sendTelemetry } from "../queries/release";
 import { StatePanel } from "../ui/state-panel";
+import { PrimaryButton } from "../ui/primary-button";
+import { CircuitBackdrop } from "../ui/circuit-backdrop";
+import { MajaPortrait } from "../ui/learning-illustrations";
+import { ShelltyIcon, type ShelltyIconName } from "../ui/shellty-icon";
 import type { Tab } from "./types";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
+
+const activityIcons = {
+  lesson: "learn",
+  review: "review",
+  conversation: "practice",
+  thai: "thai",
+} as const satisfies Record<TodayPlanItemKind, ShelltyIconName>;
 
 export function TodayTab({
   token,
@@ -29,6 +44,7 @@ export function TodayTab({
   onSelectTab: (tab: Tab) => void;
   onStartLearning: (intent: LearningIntent) => void;
 }) {
+  const styles = useStyles();
   const planQuery = useTodayPlan(token, language, locale);
   const plan = planQuery.data;
   const trackedPlan = useRef<string | null>(null);
@@ -78,6 +94,11 @@ export function TodayTab({
     (Math.min(completedMinutes, dailyMinutes) / Math.max(1, dailyMinutes)) *
       100,
   );
+  const taskLabels = {
+    lesson: copy.taskLesson,
+    review: copy.taskReviews,
+    conversation: copy.taskConversation,
+  };
 
   const selectItem = (item: (typeof items)[number], position: number) => {
     sendTelemetry(token, "today_plan_item_selected", {
@@ -104,6 +125,7 @@ export function TodayTab({
         requestId,
         kind: "lesson",
         lessonSlug: item.action.slice("lesson:".length),
+        target: item.lessonTarget,
       });
       return;
     }
@@ -112,14 +134,56 @@ export function TodayTab({
 
   return (
     <View style={styles.section}>
+      {recommended ? (
+        <View style={styles.recommendedCard}>
+          <CircuitBackdrop />
+          <View style={styles.recommendedHeader}>
+            <View style={styles.recommendedLead}>
+              <Text style={styles.recommendedEyebrow}>
+                {copy.recommendedNow}
+              </Text>
+              <Text accessibilityRole="header" style={styles.recommendedTitle}>
+                {recommended.title}
+              </Text>
+            </View>
+            <MajaPortrait scene="welcome" width={90} />
+          </View>
+          <Text style={styles.recommendedText}>{recommended.detail}</Text>
+          <View style={styles.recommendedTime}>
+            <ShelltyIcon name="clock" size={23} onDark />
+            <Text style={styles.recommendedMeta}>
+              {recommended.minutes} {copy.minutesShort}
+            </Text>
+          </View>
+          <PrimaryButton
+            brand
+            label={copy.startSession}
+            accessibilityLabel={`${copy.startSession}: ${recommended.title}, ${recommended.minutes} ${copy.minutesShort}`}
+            onPress={() => selectItem(recommended, 1)}
+          />
+        </View>
+      ) : (
+        <StatePanel
+          kind={items.length ? "success" : "empty"}
+          title={items.length ? copy.todayCompleteTitle : copy.todayEmptyTitle}
+          body={items.length ? copy.todayCompleteBody : copy.todayEmptyBody}
+          actionLabel={copy.learn}
+          onAction={() =>
+            onStartLearning({
+              requestId: `extra:${Date.now()}`,
+              kind: "browse",
+            })
+          }
+        />
+      )}
       <View style={styles.todayOverview}>
         <View style={styles.todayOverviewRow}>
           <View style={styles.grow}>
-            <Text style={styles.todayCourse}>
-              {language === "th" ? copy.thaiName : copy.englishName}
-            </Text>
             <Text style={styles.todayOverviewTitle}>{copy.plan}</Text>
-            <Text style={styles.todayOverviewText}>{copy.ready}</Text>
+            <Text style={styles.todayOverviewMeta}>
+              {completedMinutes}/{dailyMinutes} {copy.minutesShort} ·{" "}
+              {completed} {copy.completedSuffix}
+            </Text>
           </View>
           <View style={styles.todayProgressBadge}>
             <Text style={styles.todayProgressValue}>{progressPercent}%</Text>
@@ -127,6 +191,10 @@ export function TodayTab({
         </View>
         <View
           accessibilityRole="progressbar"
+          accessibilityLabel={copy.plan}
+          aria-valuemin={0}
+          aria-valuemax={Math.max(1, dailyMinutes)}
+          aria-valuenow={Math.min(completedMinutes, dailyMinutes)}
           accessibilityValue={{
             min: 0,
             max: Math.max(1, dailyMinutes),
@@ -143,47 +211,23 @@ export function TodayTab({
             ]}
           />
         </View>
-        <Text style={styles.todayOverviewMeta}>
-          {completedMinutes}/{dailyMinutes} {copy.minutesShort} · {completed}{" "}
-          {copy.completedSuffix}
-        </Text>
       </View>
-      {recommended ? (
-        <View style={styles.recommendedCard}>
-          <Text style={styles.recommendedEyebrow}>{copy.recommendedNow}</Text>
-          <Text style={styles.recommendedTitle}>{recommended.title}</Text>
-          <Text style={styles.recommendedText}>{recommended.detail}</Text>
-          <Text style={styles.recommendedMeta}>
-            {recommended.minutes} {copy.minutesShort}
+      {plan?.dailyTasks?.length ? (
+        <View style={styles.info}>
+          <Text accessibilityRole="header" style={styles.cardTitle}>
+            {copy.dailyTasks}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${copy.startSession}: ${recommended.title}, ${recommended.minutes} ${copy.minutesShort}`}
-            style={({ pressed }) => [
-              styles.recommendedButton,
-              pressed && styles.recommendedButtonPressed,
-            ]}
-            onPress={() => selectItem(recommended, 1)}
-          >
-            <Text style={styles.recommendedButtonText}>
-              {copy.startSession}
+          {plan.dailyTasks.map((task) => (
+            <Text
+              key={task.kind}
+              accessibilityLabel={`${taskLabels[task.kind]}. ${task.completed ? copy.completed : copy.nextLesson}`}
+              style={styles.cardDetail}
+            >
+              {task.completed ? "✓" : "○"} {taskLabels[task.kind]}
             </Text>
-          </Pressable>
+          ))}
         </View>
-      ) : (
-        <StatePanel
-          kind="success"
-          title={copy.todayCompleteTitle}
-          body={copy.todayCompleteBody}
-          actionLabel={copy.learn}
-          onAction={() =>
-            onStartLearning({
-              requestId: `extra:${Date.now()}`,
-              kind: "browse",
-            })
-          }
-        />
-      )}
+      ) : null}
       {nextItems.length > 0 ? (
         <>
           <Text style={styles.sectionLabel}>{copy.nextUp}</Text>
@@ -195,16 +239,8 @@ export function TodayTab({
               style={styles.planCard}
               onPress={() => selectItem(item, index + 2)}
             >
-              <View style={styles.planIcon}>
-                <Text style={styles.planIconText}>
-                  {item.kind === "review"
-                    ? "↻"
-                    : item.kind === "conversation"
-                      ? "✦"
-                      : item.kind === "thai"
-                        ? "ก"
-                        : "▶"}
-                </Text>
+              <View style={styles.planIcon} accessible={false}>
+                <ShelltyIcon name={activityIcons[item.kind]} size={38} active />
               </View>
               <View style={styles.grow}>
                 <Text style={styles.cardTitle}>{item.title}</Text>

@@ -89,6 +89,8 @@ export const apiEnvironmentSchema = z
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
     SENTRY_DSN: optionalUrl,
+    LEARNING_PUSH_ENABLED: z.enum(["true", "false"]).optional(),
+    EXPO_PUSH_ACCESS_TOKEN: optionalSecret,
     MEDIA_S3_BUCKET: optionalSecret,
     MEDIA_S3_REGION: z.string().min(1).default("us-east-1"),
     MEDIA_S3_ENDPOINT: optionalUrl,

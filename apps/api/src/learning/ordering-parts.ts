@@ -1,24 +1,15 @@
-import { isRecord } from "./learning-support";
+import { isRecord } from "../core/type-guards";
+import { isTextOption, textValues } from "./exercise-content";
 
 type OrderingPart = { id: string; text: string; displayText?: string };
 
 const parseOptions = (options: unknown): OrderingPart[] =>
   Array.isArray(options)
-    ? options.flatMap((option) =>
-        isRecord(option) &&
-        typeof option["id"] === "string" &&
-        typeof option["text"] === "string"
-          ? [
-              {
-                id: option["id"],
-                text: option["text"],
-                ...(typeof option["displayText"] === "string"
-                  ? { displayText: option["displayText"] }
-                  : {}),
-              },
-            ]
-          : [],
-      )
+    ? options.filter(isTextOption).map(({ id, text, displayText }) => ({
+        id,
+        text,
+        ...(typeof displayText === "string" ? { displayText } : {}),
+      }))
     : [];
 
 const wordsIn = (text: string): string[] =>
@@ -90,10 +81,7 @@ export function orderingParts(
   language: "en" | "th" = "en",
 ): OrderingPart[] {
   const parsed = parseOptions(options);
-  const correct =
-    isRecord(answer) && Array.isArray(answer["correct"])
-      ? answer["correct"].filter((id): id is string => typeof id === "string")
-      : [];
+  const correct = textValues(isRecord(answer) ? answer["correct"] : undefined);
   const byId = new Map(parsed.map((option) => [option.id, option]));
   const ordered = correct
     .map((id) => byId.get(id))

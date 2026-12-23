@@ -14,6 +14,7 @@ import type {
 } from "@shellty/api-contracts";
 
 const ports = vi.hoisted(() => ({
+  correction: vi.fn(),
   hint: vi.fn(),
   dictionary: vi.fn(),
   save: vi.fn(),
@@ -21,6 +22,8 @@ const ports = vi.hoisted(() => ({
   result: undefined as ExerciseAttemptResult | undefined,
 }));
 vi.mock("react-native", () => ({
+  Image: "Image",
+  Platform: { OS: "ios" },
   View: "View",
   Text: "Text",
   TextInput: "TextInput",
@@ -32,6 +35,7 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: (styles: unknown) => styles },
 }));
 vi.mock("../api", () => ({
+  apiRequest: ports.correction,
   idempotencyKey: (...parts: string[]) => parts.join(":"),
   ApiRequestError: class extends Error {},
 }));
@@ -60,6 +64,7 @@ vi.mock("./use-reliable-attempt", () => ({
 }));
 import { LessonView } from "./lesson-view";
 import { ReviewsView } from "./reviews-view";
+import { CorrectionPractice } from "./correction-practice";
 import { PrimaryButton, SmallButton } from "./shared";
 
 const copy = getCopy("pl");
@@ -124,6 +129,46 @@ describe("exercise callback isolation", () => {
       completing: false,
       onAnswerFocus: vi.fn(),
     });
+
+  it("requires restoring the existing correction before accepting a new answer after a read failure", async () => {
+    ports.correction.mockReset();
+    ports.correction
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(null);
+    await act(async () => {
+      renderer = create(
+        createElement(CorrectionPractice, {
+          token: "token",
+          attemptId: "attempt",
+          copy,
+          onBusy: vi.fn(),
+        }),
+      );
+    });
+    await act(async () => {
+      (
+        renderer.root.findByType(SmallButton).props as { onPress: () => void }
+      ).onPress();
+    });
+    expect(
+      renderer.root.findByType(TextInput).props as { editable: boolean },
+    ).toMatchObject({ editable: false });
+    expect(
+      renderer.root.findByType(PrimaryButton).props as { disabled: boolean },
+    ).toMatchObject({ disabled: true });
+    await act(async () => {
+      (
+        renderer.root.findByType(SmallButton).props as { onPress: () => void }
+      ).onPress();
+    });
+    expect(
+      renderer.root.findByType(TextInput).props as { editable: boolean },
+    ).toMatchObject({ editable: true });
+    expect(ports.correction).toHaveBeenCalledTimes(2);
+    expect(ports.correction.mock.calls[0]).toEqual(
+      ports.correction.mock.calls[1],
+    );
+  });
 
   it("withholds the English paraphrase until a requested hint arrives, keeps the draft and resets assistance for the next task", async () => {
     const source = "Emphasise that communication was the main problem.";

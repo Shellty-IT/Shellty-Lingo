@@ -1,11 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import {
   AudioModule,
   RecordingPresets,
@@ -20,7 +14,7 @@ import type {
   ListeningAttemptResponse,
 } from "@shellty/api-contracts";
 import { getCopy, type Locale } from "@shellty/i18n";
-import { colors, radii, spacing, typography } from "@shellty/ui";
+import { radii, spacing, typography } from "@shellty/ui";
 
 import {
   useListeningAttempt,
@@ -31,6 +25,8 @@ import { sendTelemetry } from "./queries/release";
 import { speak } from "./speech";
 import { SpeechRateControl, type SpeechRate } from "./ui/speech-rate-control";
 import { StatePanel } from "./ui/state-panel";
+import { useTheme, createThemedStyles } from "./ui/theme";
+import { ExercisePet } from "./ui/learning-illustrations";
 
 export function ListeningLab({
   token,
@@ -45,6 +41,8 @@ export function ListeningLab({
   speakingEnabled: boolean;
   onBack: () => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const copy = getCopy(locale);
   const challengesQuery = useListeningChallenges(token, language, locale);
   const attemptMutation = useListeningAttempt(token);
@@ -300,8 +298,13 @@ export function ListeningLab({
     <View style={styles.screen}>
       {backButton}
       <View style={styles.hero}>
-        <Text style={styles.eyebrow}>{copy.listeningEyebrow}</Text>
-        <Text style={styles.heroTitle}>{copy.listeningTitle}</Text>
+        <View style={styles.heroGuide}>
+          <View style={styles.heroGuideCopy}>
+            <Text style={styles.eyebrow}>{copy.listeningEyebrow}</Text>
+            <Text style={styles.heroTitle}>{copy.listeningTitle}</Text>
+          </View>
+          <ExercisePet name="Echo" size={82} />
+        </View>
         <Text style={styles.heroText}>{copy.listeningDescription}</Text>
         <View style={styles.heroMeta}>
           <Text style={styles.heroPill}>{challenge.level}</Text>
@@ -480,9 +483,11 @@ export function ListeningLab({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => ({
+  heroGuide: { flexDirection: "row", alignItems: "center", gap: spacing[2] },
+  heroGuideCopy: { flex: 1, minWidth: 0, gap: spacing[1] },
   screen: { gap: spacing[3] },
-  back: { ...typography.body, color: colors.actionPrimary, fontWeight: "800" },
+  back: { ...typography.body, color: colors.textAction, fontWeight: "800" },
   hero: {
     backgroundColor: colors.backgroundInverse,
     borderRadius: radii.xl,
@@ -558,7 +563,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  playIcon: { color: colors.textInverse, fontSize: 16, marginLeft: 2 },
+  playIcon: { color: colors.textOnPrimary, fontSize: 16, marginLeft: 2 },
   playerBody: { flex: 1, gap: spacing[1] },
   playerLabel: {
     ...typography.title,
@@ -590,7 +595,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontWeight: "700",
   },
-  optionTextSelected: { color: colors.actionPrimary },
+  optionTextSelected: { color: colors.textAction },
   feedback: { borderRadius: radii.lg, padding: spacing[3], gap: spacing[2] },
   success: { backgroundColor: colors.surfaceTeal },
   warning: { backgroundColor: colors.surfaceAmber },
@@ -614,7 +619,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  primaryText: { ...typography.title, color: colors.textInverse },
+  primaryText: { ...typography.title, color: colors.textOnPrimary },
   disabled: { opacity: 0.45 },
   privacy: { ...typography.body, color: colors.textSecondary, fontSize: 12 },
   recordingBox: {
@@ -670,7 +675,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  replayText: { ...typography.title, color: colors.actionPrimary },
+  replayText: { ...typography.title, color: colors.textAction },
   discard: {
     ...typography.title,
     color: colors.error,
@@ -678,4 +683,4 @@ const styles = StyleSheet.create({
     padding: spacing[2],
   },
   error: { ...typography.body, color: colors.error },
-});
+}));

@@ -11,24 +11,27 @@ import type {
   AdvancedExamResult,
   CourseLanguage,
   LearningSessionResponse,
+  LessonCompletionResult,
   PlacementSessionResponse,
   ReviewQueueItem,
   ReviewRating,
   ReviewBatchResponse,
 } from "@shellty/api-contracts";
 import { getCopy, type Locale } from "@shellty/i18n";
-import { colors } from "@shellty/ui";
+import { findNextCourseLesson } from "@shellty/api-contracts";
 
 import { apiRequest, idempotencyKey } from "./api";
 import { flushAttempts, recoverLegacyLesson } from "./offline-attempts";
 import { sendTelemetry } from "./queries/release";
+import { invalidateActivity } from "./queries/growth";
 import { DashboardView } from "./learning/dashboard-view";
+import type { CoursePathMode } from "./learning/course-path";
 import { AdvancedExamResultView } from "./learning/advanced-exam-result-view";
 import { LessonView } from "./learning/lesson-view";
 import { TheoryView } from "./learning/theory-view";
 import { PlacementView } from "./learning/placement-view";
 import { ReviewsView } from "./learning/reviews-view";
-import { styles } from "./learning/styles";
+import { useStyles } from "./learning/styles";
 import { SummaryView } from "./learning/summary-view";
 import type { LearningIntent } from "./learning-intent";
 import { StatePanel } from "./ui/state-panel";
@@ -44,6 +47,7 @@ import {
   useSubmitPlacement,
   useSubmitC1Exam,
 } from "./queries/learning";
+import { useTheme } from "./ui/theme";
 
 type ViewName =
   | "dashboard"
@@ -59,26 +63,34 @@ export function LearningFlow({
   token,
   locale,
   preferredLanguage,
+  pathMode,
+  onPathModeChange,
   initialIntent,
   onIntentHandled,
   onFocusedChange,
   onAnswerFocus,
   onExerciseChange,
+  onPractice,
 }: {
   token: string;
   locale: Locale;
   preferredLanguage: CourseLanguage;
+  pathMode: CoursePathMode;
+  onPathModeChange: (mode: CoursePathMode) => void;
   initialIntent: LearningIntent | null;
   onIntentHandled: () => void;
   onFocusedChange: (focused: boolean) => void;
   onAnswerFocus: (input?: TextInput | null) => void;
   onExerciseChange?: () => void;
+  onPractice?: (sessionId: string) => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const copy = useMemo(() => getCopy(locale), [locale]);
   const queryClient = useQueryClient();
   const [view, setView] = useState<ViewName>("dashboard");
   const dashboardQuery = useLearningDashboard(token, preferredLanguage, locale);
-  const language = dashboardQuery.data?.language ?? preferredLanguage;
+  const language = preferredLanguage;
 
   const [placement, setPlacement] = useState<PlacementSessionResponse | null>(
     null,
@@ -98,6 +110,8 @@ export function LearningFlow({
     dueReviews: number;
     unresolvedCount?: number;
     independentlyCorrect?: number;
+    xpEarned?: number;
+    corrections?: LessonCompletionResult["corrections"];
   }>({
     score: 0,
     dueReviews: 0,
@@ -172,9 +186,7 @@ export function LearningFlow({
     ) {
       const completedId = reviewSave.result.itemId;
       setReviews((items) => items.filter((item) => item.id !== completedId));
-      void queryClient.invalidateQueries({
-        queryKey: ["growth", "today", token, language],
-      });
+      invalidateActivity(queryClient, token);
       setMessage(null);
     } else if (reviewSave.phase === "pending_sync")
       setMessage(copy.offlineProgress);
@@ -229,14 +241,37 @@ export function LearningFlow({
     }
   };
 
+  const assessmentRequestKey = (intent: string, ...parts: string[]) => {
+    const requestKey =
+      pendingAssessmentStarts.current.get(intent) ??
+      idempotencyKey(...parts, Date.now().toString());
+    pendingAssessmentStarts.current.set(intent, requestKey);
+    return requestKey;
+  };
+
+  const openAssessment = (
+    kind: "placement" | "c1",
+    intent: string,
+    result: PlacementSessionResponse,
+  ) => {
+    pendingAssessmentStarts.current.delete(intent);
+    setAssessmentKind(kind);
+    setPlacement(result);
+    setPlacementIndex(0);
+    setPlacementAnswers({});
+    setView("placement");
+  };
+
   const startPlacement = () => {
     if (startPlacementMutation.isPending) return;
     setMessage(null);
     const intent = `placement:${language}:${locale}`;
-    const requestKey =
-      pendingAssessmentStarts.current.get(intent) ??
-      idempotencyKey("placement", "attempt", language, Date.now().toString());
-    pendingAssessmentStarts.current.set(intent, requestKey);
+    const requestKey = assessmentRequestKey(
+      intent,
+      "placement",
+      "attempt",
+      language,
+    );
     startPlacementMutation.mutate(
       {
         language,
@@ -245,12 +280,7 @@ export function LearningFlow({
       },
       {
         onSuccess: (result) => {
-          pendingAssessmentStarts.current.delete(intent);
-          setAssessmentKind("placement");
-          setPlacement(result);
-          setPlacementIndex(0);
-          setPlacementAnswers({});
-          setView("placement");
+          openAssessment("placement", intent, result);
         },
         onError: () => setMessage(copy.learningError),
       },
@@ -261,10 +291,7 @@ export function LearningFlow({
     if (startC1ExamMutation.isPending) return;
     setMessage(null);
     const intent = `c1-exam:${locale}`;
-    const requestKey =
-      pendingAssessmentStarts.current.get(intent) ??
-      idempotencyKey("c1-exam", "attempt", Date.now().toString());
-    pendingAssessmentStarts.current.set(intent, requestKey);
+    const requestKey = assessmentRequestKey(intent, "c1-exam", "attempt");
     startC1ExamMutation.mutate(
       {
         interfaceLocale: locale,
@@ -272,12 +299,7 @@ export function LearningFlow({
       },
       {
         onSuccess: (result) => {
-          pendingAssessmentStarts.current.delete(intent);
-          setAssessmentKind("c1");
-          setPlacement(result);
-          setPlacementIndex(0);
-          setPlacementAnswers({});
-          setView("placement");
+          openAssessment("c1", intent, result);
         },
         onError: () => setMessage(copy.learningError),
       },
@@ -319,13 +341,29 @@ export function LearningFlow({
     );
   };
 
-  const startLesson = (courseSlug: string, lessonSlug: string) => {
+  const completeLesson = (sessionId: string, onFailure?: () => void) =>
+    completeLessonMutation.mutate(sessionId, {
+      onSuccess: (completion) => {
+        setLessonSummary(completion);
+        setView("summary");
+      },
+      onError: () => {
+        onFailure?.();
+        setMessage(copy.learningError);
+      },
+    });
+
+  const startLesson = (
+    courseSlug: string,
+    lessonSlug: string,
+    moduleSlug?: string,
+  ) => {
     if (startLessonMutation.isPending) return;
     setView("launching");
-    const intent = `${courseSlug}:${lessonSlug}`;
+    const intent = `${courseSlug}:${moduleSlug ?? ""}:${lessonSlug}`;
     const requestKey =
       pendingLessonStarts.current.get(intent) ??
-      idempotencyKey("lesson", lessonSlug, Date.now().toString());
+      idempotencyKey("lesson", Date.now().toString(), intent);
     pendingLessonStarts.current.set(intent, requestKey);
     const startedAt = Date.now();
     setMessage(null);
@@ -333,6 +371,7 @@ export function LearningFlow({
       {
         courseSlug,
         lessonSlug,
+        moduleSlug,
         interfaceLocale: locale,
         idempotencyKey: requestKey,
       },
@@ -356,16 +395,7 @@ export function LearningFlow({
               ),
           );
           if (firstUnanswered < 0) {
-            completeLessonMutation.mutate(result.sessionId, {
-              onSuccess: (completion) => {
-                setLessonSummary(completion);
-                setView("summary");
-              },
-              onError: () => {
-                setView("dashboard");
-                setMessage(copy.learningError);
-              },
-            });
+            completeLesson(result.sessionId, () => setView("dashboard"));
             return;
           }
           setExerciseIndex(firstUnanswered);
@@ -385,13 +415,7 @@ export function LearningFlow({
       setExerciseIndex((value) => value + 1);
       return;
     }
-    completeLessonMutation.mutate(lesson.sessionId, {
-      onSuccess: (result) => {
-        setLessonSummary(result);
-        setView("summary");
-      },
-      onError: () => setMessage(copy.learningError),
-    });
+    completeLesson(lesson.sessionId);
   };
 
   const openReviews = async (size: 5 | 10 = batchSize) => {
@@ -436,19 +460,45 @@ export function LearningFlow({
       void openReviews();
       return;
     }
-    const course = dashboardQuery.data.dashboard.courses.find((candidate) =>
-      candidate.modules.some((module) =>
-        module.lessons.some(
-          (lessonItem) => lessonItem.slug === initialIntent.lessonSlug,
+    if (initialIntent.target) {
+      const { courseSlug, moduleSlug, lessonSlug } = initialIntent.target;
+      startLesson(courseSlug, lessonSlug, moduleSlug);
+    } else {
+      const course = dashboardQuery.data.courses.find((candidate) =>
+        candidate.modules.some((module) =>
+          module.lessons.some(
+            (lesson) => lesson.slug === initialIntent.lessonSlug,
+          ),
         ),
-      ),
-    );
-    if (!course) {
+      );
+      if (course) startLesson(course.slug, initialIntent.lessonSlug);
+      else setMessage(copy.learningError);
+    }
+  }, [copy.learningError, dashboardQuery.data, initialIntent, onIntentHandled]);
+
+  const continueLearning = async () => {
+    setView("launching");
+    setMessage(null);
+    const result = await dashboardQuery.refetch();
+    if (result.isError || !result.data) {
+      setView("summary");
       setMessage(copy.learningError);
       return;
     }
-    startLesson(course.slug, initialIntent.lessonSlug);
-  }, [copy.learningError, dashboardQuery.data, initialIntent, onIntentHandled]);
+    const next = findNextCourseLesson(
+      result.data.courses,
+      (item) => item.status,
+    );
+    if (next) {
+      startLesson(
+        next.target.courseSlug,
+        next.target.lessonSlug,
+        next.target.moduleSlug,
+      );
+    } else {
+      await returnToDashboard();
+    }
+  };
 
   const rateReview = (rating: ReviewRating) => {
     const item = reviews[0];
@@ -505,12 +555,15 @@ export function LearningFlow({
 
       {view === "dashboard" && dashboardQuery.data ? (
         <DashboardView
-          dashboard={dashboardQuery.data.dashboard}
+          dashboard={dashboardQuery.data}
           language={language}
           copy={copy}
           onStartPlacement={startPlacement}
           onOpenReviews={() => void openReviews()}
           onStartLesson={startLesson}
+          pathMode={pathMode}
+          onPathModeChange={onPathModeChange}
+          onChapterChange={onExerciseChange}
           onStartC1Exam={startC1Exam}
           onOpenTheory={() => setView("theory")}
           disabled={busy}
@@ -523,7 +576,7 @@ export function LearningFlow({
           language={language}
           locale={locale}
           copy={copy}
-          dashboard={dashboardQuery.data.dashboard}
+          dashboard={dashboardQuery.data}
           onClose={() => setView("dashboard")}
           onStartLesson={startLesson}
           onTopicChange={onExerciseChange}
@@ -578,7 +631,7 @@ export function LearningFlow({
               ),
               hadAnswer: exerciseIndex > 0 || lesson.attempts.length > 0,
             });
-            setView("dashboard");
+            void returnToDashboard();
           }}
           onAdvance={advanceLesson}
           onMessage={setMessage}
@@ -589,6 +642,7 @@ export function LearningFlow({
 
       {view === "summary" ? (
         <SummaryView
+          token={token}
           key={lesson?.sessionId}
           onComfort={(rating) =>
             sendTelemetry(token, "learning_comfort", {
@@ -599,9 +653,17 @@ export function LearningFlow({
           }
           summary={lessonSummary}
           lessonTitle={lesson?.lesson.title ?? copy.lessonComplete}
+          lessonGoal={lesson?.lesson.summary ?? undefined}
           exerciseCount={lesson?.exercises.length ?? 0}
           copy={copy}
           onContinue={() => void returnToDashboard()}
+          onNextLesson={() => void continueLearning()}
+          onPractice={
+            onPractice && lesson
+              ? () => onPractice(lesson.sessionId)
+              : undefined
+          }
+          onOpenReviews={() => void openReviews()}
         />
       ) : null}
 
@@ -628,7 +690,7 @@ export function LearningFlow({
           }}
           copy={copy}
           locale={locale}
-          onClose={() => setView("dashboard")}
+          onClose={() => void returnToDashboard()}
           onRate={rateReview}
           pendingRating={
             reviewSave.attempt?.kind === "review"

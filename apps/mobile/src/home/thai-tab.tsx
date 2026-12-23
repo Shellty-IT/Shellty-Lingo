@@ -2,12 +2,13 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { TranslationMap } from "@shellty/i18n";
 import type { InterfaceLocale } from "@shellty/api-contracts";
-import { colors } from "@shellty/ui";
 
 import { speak } from "../speech";
 import { SpeechRateControl, type SpeechRate } from "../ui/speech-rate-control";
 import { useThaiPath, useToggleTransliteration } from "../queries/growth";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
+import { MajaPortrait } from "../ui/learning-illustrations";
+import { useTheme } from "../ui/theme";
 
 export function ThaiTab({
   token,
@@ -22,6 +23,8 @@ export function ThaiTab({
   onBack: () => void;
   onActionError: () => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const [speechRate, setSpeechRate] = useState<SpeechRate>(1);
   const thaiQuery = useThaiPath(token, locale, true);
   const toggleTransliteration = useToggleTransliteration(token);
@@ -56,7 +59,12 @@ export function ThaiTab({
   return (
     <View style={styles.section}>
       {backButton}
-      <Text style={[styles.heading, styles.thaiText]}>{copy.thaiScript}</Text>
+      <View style={styles.recommendedHeader}>
+        <Text style={[styles.heading, styles.recommendedLead, styles.thaiText]}>
+          {copy.thaiScript}
+        </Text>
+        <MajaPortrait scene="teacher" width={70} />
+      </View>
       <Text style={styles.disclaimer}>{thai?.disclaimer}</Text>
       <SpeechRateControl value={speechRate} onChange={setSpeechRate} />
       <Pressable

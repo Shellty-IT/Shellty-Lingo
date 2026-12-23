@@ -15,6 +15,7 @@ import type { LearningLevel } from "../generated/prisma/client";
 import { AppLogger } from "../core/app-logger";
 import { CourseStructureCache } from "../core/course-structure-cache";
 import { PrismaService } from "../core/prisma.service";
+import { isRecord } from "../core/type-guards";
 import { exerciseFingerprint } from "./exercise-identity";
 import { coversChoiceOptions } from "./choice-explanations";
 import {
@@ -33,8 +34,6 @@ const exerciseTypes = new Set<ExerciseType>([
   "ordering",
   "listening",
 ]);
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const isExerciseOptions = (
   value: unknown,
 ): value is NonNullable<ExerciseContract["options"]> =>
@@ -55,6 +54,12 @@ type RevisionInput = {
 
 @Injectable()
 export class ContentService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly logger: AppLogger,
+    private readonly courseStructure: CourseStructureCache,
+  ) {}
+
   async importPilot(
     actorId: string,
     lessonId: string,
@@ -121,11 +126,6 @@ export class ContentService {
     }
     return revision;
   }
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly logger: AppLogger,
-    private readonly courseStructure: CourseStructureCache,
-  ) {}
 
   conversationReports() {
     return this.prisma.conversationReport.findMany({
@@ -721,148 +721,50 @@ export class ContentService {
       problems.push(
         `verified title translations missing: ${missingLocales.join(", ")}`,
       );
-    const exerciseTranslations = await this.prisma.translation.findMany({
-      where: {
-        entityType: "exercise",
-        entityId: { in: revision.exercises.map((exercise) => exercise.id) },
-        field: "prompt",
-        verifiedAt: { not: null },
-      },
-      select: { entityId: true, locale: true },
-    });
-    revision.exercises.forEach((exercise, index) => {
-      const missingExerciseLocales = requiredLocales.filter(
-        (locale) =>
-          !exerciseTranslations.some(
-            (translation) =>
-              translation.entityId === exercise.id &&
-              translation.locale === locale,
-          ),
+    const { exercises } = revision;
+    const position = (exercise: { id: string }) =>
+      exercises.findIndex(({ id }) => id === exercise.id) + 1;
+    for (const { exercise, locales } of await this.missingTranslations(
+      exercises,
+      "prompt",
+      () => true,
+    ))
+      problems.push(
+        `exercise ${position(exercise)}: verified prompt translations missing: ${locales}`,
       );
-      if (missingExerciseLocales.length)
-        problems.push(
-          `exercise ${index + 1}: verified prompt translations missing: ${missingExerciseLocales.join(", ")}`,
-        );
-    });
-    const instructionTranslations = await this.prisma.translation.findMany({
-      where: {
-        entityType: "exercise",
-        entityId: {
-          in: revision.exercises
-            .filter((exercise) => exercise.instructions?.trim())
-            .map((exercise) => exercise.id),
-        },
-        field: "instructions",
-        verifiedAt: { not: null },
-      },
-      select: { entityId: true, locale: true, value: true },
-    });
-    revision.exercises.forEach((exercise, index) => {
-      if (!exercise.instructions?.trim()) return;
-      const missing = requiredLocales.filter(
-        (locale) =>
-          !instructionTranslations.some(
-            (translation) =>
-              translation.entityId === exercise.id &&
-              translation.locale === locale &&
-              translation.value.trim(),
-          ),
+    for (const { exercise, locales } of await this.missingTranslations(
+      exercises.filter((exercise) => exercise.instructions?.trim()),
+      "instructions",
+    ))
+      problems.push(
+        `exercise ${position(exercise)}: verified instruction translations missing: ${locales}`,
       );
-      if (missing.length)
-        problems.push(
-          `exercise ${index + 1}: verified instruction translations missing: ${missing.join(", ")}`,
-        );
-    });
-    const multipleChoice = revision.exercises.filter(
-      (exercise) => exercise.type === "multiple_choice",
-    );
-    if (multipleChoice.length) {
-      const explanations = await this.prisma.translation.findMany({
-        where: {
-          entityType: "exercise",
-          entityId: { in: multipleChoice.map((exercise) => exercise.id) },
-          field: "explanation",
-          verifiedAt: { not: null },
-        },
-        select: { entityId: true, locale: true, value: true },
-      });
-      for (const exercise of multipleChoice) {
-        const options = isExerciseOptions(exercise.options)
-          ? exercise.options
-          : [];
-        const missing = requiredLocales.filter(
-          (locale) =>
-            !explanations.some(
-              (item) =>
-                item.entityId === exercise.id &&
-                item.locale === locale &&
-                coversChoiceOptions(item.value, options),
-            ),
-        );
-        if (missing.length)
-          problems.push(
-            `exercise ${exercise.id}: verified explanations covering every option missing: ${missing.join(", ")}`,
-          );
-      }
-    }
-    const ordering = revision.exercises.filter(
-      (exercise) => exercise.type === "ordering",
-    );
-    if (ordering.length) {
-      const meanings = await this.prisma.translation.findMany({
-        where: {
-          entityType: "exercise",
-          entityId: { in: ordering.map((exercise) => exercise.id) },
-          field: "answerTranslation",
-          verifiedAt: { not: null },
-        },
-        select: { entityId: true, locale: true, value: true },
-      });
-      for (const exercise of ordering) {
-        const missing = requiredLocales.filter(
-          (locale) =>
-            !meanings.some(
-              (item) =>
-                item.entityId === exercise.id &&
-                item.locale === locale &&
-                item.value.trim(),
-            ),
-        );
-        if (missing.length)
-          problems.push(
-            `exercise ${exercise.id}: verified full-sentence answer translations missing: ${missing.join(", ")}`,
-          );
-      }
-    }
-    const objectives = revision.exercises.filter((exercise) =>
-      exercise.learningObjective?.trim(),
-    );
-    if (objectives.length) {
-      const reviewed = await this.prisma.translation.findMany({
-        where: {
-          entityType: "exercise",
-          entityId: { in: objectives.map((exercise) => exercise.id) },
-          field: "learningObjective",
-          verifiedAt: { not: null },
-        },
-        select: { entityId: true, locale: true, value: true },
-      });
-      for (const exercise of objectives) {
-        const missing = requiredLocales.filter(
-          (locale) =>
-            !reviewed.some(
-              (item) =>
-                item.entityId === exercise.id &&
-                item.locale === locale &&
-                item.value.trim(),
-            ),
-        );
-        if (missing.length)
-          problems.push(
-            `exercise ${exercise.id}: verified objective translations missing: ${missing.join(", ")}`,
-          );
-      }
-    }
+    for (const { exercise, locales } of await this.missingTranslations(
+      exercises.filter((exercise) => exercise.type === "multiple_choice"),
+      "explanation",
+      (value, exercise) =>
+        coversChoiceOptions(
+          value,
+          isExerciseOptions(exercise.options) ? exercise.options : [],
+        ),
+    ))
+      problems.push(
+        `exercise ${exercise.id}: verified explanations covering every option missing: ${locales}`,
+      );
+    for (const { exercise, locales } of await this.missingTranslations(
+      exercises.filter((exercise) => exercise.type === "ordering"),
+      "answerTranslation",
+    ))
+      problems.push(
+        `exercise ${exercise.id}: verified full-sentence answer translations missing: ${locales}`,
+      );
+    for (const { exercise, locales } of await this.missingTranslations(
+      exercises.filter((exercise) => exercise.learningObjective?.trim()),
+      "learningObjective",
+    ))
+      problems.push(
+        `exercise ${exercise.id}: verified objective translations missing: ${locales}`,
+      );
     const audioIds = revision.exercises
       .filter(
         (exercise) => exercise.type === "listening" && exercise.mediaAssetId,
@@ -891,6 +793,36 @@ export class ContentService {
         message: "Content cannot be published.",
         details: problems,
       });
+  }
+
+  private async missingTranslations<Exercise extends { id: string }>(
+    exercises: Exercise[],
+    field: string,
+    isComplete: (value: string, exercise: Exercise) => boolean = (value) =>
+      Boolean(value.trim()),
+  ): Promise<Array<{ exercise: Exercise; locales: string }>> {
+    if (!exercises.length) return [];
+    const translations = await this.prisma.translation.findMany({
+      where: {
+        entityType: "exercise",
+        entityId: { in: exercises.map((exercise) => exercise.id) },
+        field,
+        verifiedAt: { not: null },
+      },
+      select: { entityId: true, locale: true, value: true },
+    });
+    return exercises.flatMap((exercise) => {
+      const missing = requiredLocales.filter(
+        (locale) =>
+          !translations.some(
+            (item) =>
+              item.entityId === exercise.id &&
+              item.locale === locale &&
+              isComplete(item.value, exercise),
+          ),
+      );
+      return missing.length ? [{ exercise, locales: missing.join(", ") }] : [];
+    });
   }
 
   private revisionProblems(revision: {

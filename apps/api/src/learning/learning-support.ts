@@ -1,11 +1,6 @@
 import { createHash } from "node:crypto";
 
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import type {
   CourseLanguage,
   InterfaceLocale,
@@ -15,6 +10,8 @@ import type {
 
 import { AppLogger } from "../core/app-logger";
 import { PrismaService } from "../core/prisma.service";
+import { isRecord } from "../core/type-guards";
+import { requireUserCourse } from "../core/user-course";
 import { scheduleReview } from "./learning-engine";
 
 const reviewRatings: ReviewRating[] = ["again", "hard", "good", "easy"];
@@ -24,12 +21,6 @@ const reviewDisplayText = (sourceText: string): string =>
     /^\s*(?:(?:complete the gap|uzupełnij lukę|เติมคำในช่องว่าง)|(?:listen|odsłuchaj|ฟัง)|(?:write in english|napisz po angielsku|เขียนเป็นภาษาอังกฤษ))\s*:\s*/iu,
     "",
   );
-
-const courseLanguages = new Set<CourseLanguage>(["en", "th"]);
-const interfaceLocales = new Set<InterfaceLocale>(["pl", "en", "th"]);
-
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const canonicalJson = (value: unknown): string => {
   if (Array.isArray(value))
@@ -44,43 +35,6 @@ export const canonicalJson = (value: unknown): string => {
 
 export const requestHash = (value: unknown): string =>
   createHash("sha256").update(canonicalJson(value)).digest("hex");
-
-export const invalid = (code: string, message: string): BadRequestException =>
-  new BadRequestException({ code, message });
-
-export const notFound = (code: string, message: string): NotFoundException =>
-  new NotFoundException({ code, message });
-
-export const idempotencyConflict = (): ConflictException =>
-  new ConflictException({
-    code: "IDEMPOTENCY_KEY_REUSED",
-    message: "Idempotency key was already used for another operation.",
-  });
-
-export function parseLanguage(value?: string): CourseLanguage {
-  if (!courseLanguages.has(value as CourseLanguage))
-    throw invalid("INVALID_COURSE_LANGUAGE", "Invalid course language.");
-  return value as CourseLanguage;
-}
-
-export function parseLocale(value?: string): InterfaceLocale {
-  if (!interfaceLocales.has(value as InterfaceLocale))
-    throw invalid("INVALID_INTERFACE_LOCALE", "Invalid locale.");
-  return value as InterfaceLocale;
-}
-
-export function parseIdempotencyKey(value?: string): string {
-  const key = value?.trim();
-  if (!key || key.length > 100 || !/^[a-zA-Z0-9:_-]+$/.test(key))
-    throw invalid("INVALID_IDEMPOTENCY_KEY", "Invalid idempotency key.");
-  return key;
-}
-
-export function requireField(value: string | undefined, field: string): string {
-  const result = value?.trim();
-  if (!result) throw invalid("INVALID_LEARNING_INPUT", `${field} is required.`);
-  return result;
-}
 
 export const toReviewQueueItem = (
   item: {
@@ -182,13 +136,8 @@ export class LearningContext {
     readonly logger: AppLogger,
   ) {}
 
-  async userCourse(userId: string, language: CourseLanguage) {
-    const course = await this.prisma.userCourse.findUnique({
-      where: { userId_language: { userId, language } },
-    });
-    if (!course)
-      throw notFound("USER_COURSE_NOT_FOUND", "Course is not configured.");
-    return course;
+  userCourse(userId: string, language: CourseLanguage) {
+    return requireUserCourse(this.prisma, userId, language);
   }
 
   async event(

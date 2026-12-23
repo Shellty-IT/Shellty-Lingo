@@ -40,6 +40,7 @@ describe("AuthService session security", () => {
     const prisma = {
       user: {
         create: vi.fn().mockResolvedValue(user),
+        findUnique: vi.fn().mockResolvedValue(user),
       },
       refreshToken: { create: vi.fn().mockResolvedValue({}) },
       auditLog: { create: vi.fn().mockResolvedValue({}) },

@@ -3,7 +3,7 @@ import type { AdvancedExamResult } from "@shellty/api-contracts";
 import type { TranslationMap } from "@shellty/i18n";
 
 import { PrimaryButton } from "./shared";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
 
 export function AdvancedExamResultView({
   result,
@@ -14,6 +14,7 @@ export function AdvancedExamResultView({
   copy: TranslationMap;
   onContinue: () => void;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.summary}>
       <Text style={styles.celebration}>{result.passed ? "🎉" : "📚"}</Text>

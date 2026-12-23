@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AnswerAssessmentService } from "./answer-assessment.service";
 import { ReviewService } from "./review.service";
 
 const review = {
@@ -30,7 +31,7 @@ const service = () => {
   const instance = new ReviewService(
     {} as never,
     { userCourse: vi.fn().mockResolvedValue({ currentLevel: "B1" }) } as never,
-    assessor as never,
+    new AnswerAssessmentService(assessor as never),
   );
   vi.spyOn(instance, "reviews").mockResolvedValue([review] as never);
   return instance;

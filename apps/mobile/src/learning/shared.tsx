@@ -1,39 +1,8 @@
-import { ActivityIndicator, Pressable, Text } from "react-native";
-import { colors } from "@shellty/ui";
+import { Pressable, Text } from "react-native";
 
-import { styles } from "./styles";
+import { useStyles } from "./styles";
 
-export function PrimaryButton({
-  label,
-  onPress,
-  disabled = false,
-  loading = false,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  loading?: boolean;
-}) {
-  const inactive = disabled || loading;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled: inactive }}
-      disabled={inactive}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.primaryButton,
-        inactive && styles.disabled,
-        pressed && styles.pressed,
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator color={colors.textInverse} size="small" />
-      ) : null}
-      <Text style={styles.primaryButtonText}>{label}</Text>
-    </Pressable>
-  );
-}
+export { PrimaryButton } from "../ui/primary-button";
 
 export function SmallButton({
   label,
@@ -48,6 +17,7 @@ export function SmallButton({
   active?: boolean;
   disabled?: boolean;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"

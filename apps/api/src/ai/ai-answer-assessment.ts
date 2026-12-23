@@ -1,9 +1,17 @@
 import type { ApiEnvironment } from "@shellty/config";
 import type { CourseLanguage, InterfaceLocale } from "@shellty/api-contracts";
 
-import { AiCircuitBreaker } from "./ai-provider";
-import { assertAiHttpResponse, fetchWithTimeout, withRetry } from "./ai-http";
-import { estimateTokens } from "./ai-prompt";
+import { withRetry } from "./ai-http";
+import {
+  configuredAiProviders,
+  requestGemini,
+  requestGroq,
+  strictJsonSchema,
+  type AiModelConfig,
+  type AiModelReply,
+} from "./ai-model-client";
+import { estimateTokens, languageName, parseJsonObject } from "./ai-prompt";
+import { AiProviderChain } from "./ai-provider-chain";
 
 export const TYPED_ANSWER_AI_PROVIDER = Symbol("TYPED_ANSWER_AI_PROVIDER");
 
@@ -43,12 +51,6 @@ export interface TypedAnswerAssessmentOutcome {
   servedBy: string;
   model?: string;
 }
-
-const languageName: Record<CourseLanguage | InterfaceLocale, string> = {
-  en: "English",
-  th: "Thai",
-  pl: "Polish",
-};
 
 const MAX_CONTEXT_LENGTH = 2_000;
 const MAX_ANSWER_LENGTH = 1_200;
@@ -107,19 +109,7 @@ const assessmentInput = (request: TypedAnswerAssessmentRequest): string =>
 export function parseTypedAnswerAssessment(
   raw: string,
 ): Omit<TypedAnswerAssessmentResult, "inputTokens" | "outputTokens"> {
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start === -1 || end === -1 || end <= start)
-    throw new Error("Answer assessment contained no JSON object.");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw.slice(start, end + 1));
-  } catch {
-    throw new Error("Answer assessment was not valid JSON.");
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    throw new Error("Answer assessment was not a JSON object.");
-  const value = parsed as Record<string, unknown>;
+  const value = parseJsonObject(raw, "Answer assessment");
   if (
     !(["correct", "almost", "incorrect"] as const).includes(
       value.verdict as TypedAnswerVerdict,
@@ -186,245 +176,102 @@ export function assertTypedAnswerAssessment(
   return result;
 }
 
-interface AssessorConfig {
-  apiKey: string;
-  model: string;
-  timeoutMs: number;
-  maxRetries: number;
-}
+const assessmentSchema = strictJsonSchema("typed_answer_assessment", {
+  verdict: { type: "string", enum: ["correct", "almost", "incorrect"] },
+  suggestedAnswer: {
+    type: "string",
+    minLength: 1,
+    maxLength: MAX_ANSWER_LENGTH,
+  },
+  explanation: { type: "string", minLength: 1, maxLength: 2_000 },
+  usageTip: { type: "string", minLength: 1, maxLength: 2_000 },
+  examples: {
+    type: "array",
+    minItems: 2,
+    maxItems: 2,
+    items: { type: "string", minLength: 1, maxLength: MAX_ANSWER_LENGTH },
+  },
+});
 
-class GroqTypedAnswerAssessor implements TypedAnswerAssessor {
-  readonly name = "groq";
-  get model() {
-    return this.config.model;
-  }
+const assessWith = (
+  config: AiModelConfig,
+  request: TypedAnswerAssessmentRequest,
+  send: (system: string, input: string) => Promise<AiModelReply>,
+): Promise<TypedAnswerAssessmentResult> => {
+  const system = typedAnswerAssessmentPrompt(request);
+  const input = assessmentInput(request);
+  return withRetry(async () => {
+    const reply = await send(system, input);
+    return assertTypedAnswerAssessment({
+      ...parseTypedAnswerAssessment(reply.content),
+      inputTokens: reply.inputTokens ?? estimateTokens(`${system} ${input}`),
+      outputTokens: reply.outputTokens ?? estimateTokens(reply.content),
+    });
+  }, config.maxRetries);
+};
 
-  constructor(
-    private readonly config: AssessorConfig,
-    private readonly endpoint = "https://api.groq.com/openai/v1/chat/completions",
-  ) {}
+const groqAssessor = (config: AiModelConfig): TypedAnswerAssessor => ({
+  name: "groq",
+  model: config.model,
+  assess: (request) =>
+    assessWith(config, request, (system, input) =>
+      requestGroq(config, "Groq answer assessment", {
+        temperature: 0,
+        max_completion_tokens: 768,
+        reasoning_effort: "low",
+        response_format: assessmentSchema,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: input },
+        ],
+      }),
+    ),
+});
 
-  assess(
-    request: TypedAnswerAssessmentRequest,
-  ): Promise<TypedAnswerAssessmentResult> {
-    const system = typedAnswerAssessmentPrompt(request);
-    const input = assessmentInput(request);
-    return withRetry(async () => {
-      const response = await fetchWithTimeout(
-        this.endpoint,
-        {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${this.config.apiKey}`,
-            "content-type": "application/json",
-            accept: "application/json",
-          },
-          body: JSON.stringify({
-            model: this.config.model,
-            temperature: 0,
-            max_completion_tokens: 768,
-            reasoning_effort: "low",
-            response_format: {
-              type: "json_schema",
-              json_schema: {
-                name: "typed_answer_assessment",
-                strict: true,
-                schema: {
-                  type: "object",
-                  additionalProperties: false,
-                  required: [
-                    "verdict",
-                    "suggestedAnswer",
-                    "explanation",
-                    "usageTip",
-                    "examples",
-                  ],
-                  properties: {
-                    verdict: {
-                      type: "string",
-                      enum: ["correct", "almost", "incorrect"],
-                    },
-                    suggestedAnswer: {
-                      type: "string",
-                      minLength: 1,
-                      maxLength: MAX_ANSWER_LENGTH,
-                    },
-                    explanation: {
-                      type: "string",
-                      minLength: 1,
-                      maxLength: 2_000,
-                    },
-                    usageTip: {
-                      type: "string",
-                      minLength: 1,
-                      maxLength: 2_000,
-                    },
-                    examples: {
-                      type: "array",
-                      minItems: 2,
-                      maxItems: 2,
-                      items: {
-                        type: "string",
-                        minLength: 1,
-                        maxLength: MAX_ANSWER_LENGTH,
-                      },
-                    },
-                  },
-                },
-              },
-            },
-            messages: [
-              { role: "system", content: system },
-              { role: "user", content: input },
-            ],
-          }),
+const geminiAssessor = (config: AiModelConfig): TypedAnswerAssessor => ({
+  name: "gemini",
+  model: config.model,
+  assess: (request) =>
+    assessWith(config, request, (system, input) =>
+      requestGemini(config, "Gemini answer assessment", {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: input }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: 768,
         },
-        this.config.timeoutMs,
-      );
-      assertAiHttpResponse(response, "Groq answer assessment");
-      const body = (await response.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-      };
-      const content = body.choices?.[0]?.message?.content;
-      if (!content) throw new Error("Groq answer assessment had no content.");
-      const result = parseTypedAnswerAssessment(content);
-      return assertTypedAnswerAssessment({
-        ...result,
-        inputTokens:
-          body.usage?.prompt_tokens ?? estimateTokens(`${system} ${input}`),
-        outputTokens: body.usage?.completion_tokens ?? estimateTokens(content),
-      });
-    }, this.config.maxRetries);
-  }
-}
-
-class GeminiTypedAnswerAssessor implements TypedAnswerAssessor {
-  readonly name = "gemini";
-  get model() {
-    return this.config.model;
-  }
-
-  constructor(
-    private readonly config: AssessorConfig,
-    private readonly baseUrl = "https://generativelanguage.googleapis.com/v1beta",
-  ) {}
-
-  assess(
-    request: TypedAnswerAssessmentRequest,
-  ): Promise<TypedAnswerAssessmentResult> {
-    const system = typedAnswerAssessmentPrompt(request);
-    const input = assessmentInput(request);
-    const url = `${this.baseUrl}/models/${encodeURIComponent(
-      this.config.model,
-    )}:generateContent`;
-    return withRetry(async () => {
-      const response = await fetchWithTimeout(
-        url,
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            accept: "application/json",
-            "x-goog-api-key": this.config.apiKey,
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: "user", parts: [{ text: input }] }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              maxOutputTokens: 768,
-            },
-          }),
-        },
-        this.config.timeoutMs,
-      );
-      assertAiHttpResponse(response, "Gemini answer assessment");
-      const body = (await response.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        usageMetadata?: {
-          promptTokenCount?: number;
-          candidatesTokenCount?: number;
-        };
-      };
-      const content = body.candidates?.[0]?.content?.parts
-        ?.map((part) => part.text ?? "")
-        .join("");
-      if (!content) throw new Error("Gemini answer assessment had no content.");
-      const result = parseTypedAnswerAssessment(content);
-      return assertTypedAnswerAssessment({
-        ...result,
-        inputTokens:
-          body.usageMetadata?.promptTokenCount ??
-          estimateTokens(`${system} ${input}`),
-        outputTokens:
-          body.usageMetadata?.candidatesTokenCount ?? estimateTokens(content),
-      });
-    }, this.config.maxRetries);
-  }
-}
+      }),
+    ),
+});
 
 export class CompositeTypedAnswerAssessor {
-  private readonly breakers: Map<string, AiCircuitBreaker>;
+  private readonly chain: AiProviderChain<TypedAnswerAssessor>;
 
-  constructor(private readonly providers: TypedAnswerAssessor[]) {
-    this.breakers = new Map(
-      providers.map((provider) => [provider.name, new AiCircuitBreaker()]),
-    );
+  constructor(providers: TypedAnswerAssessor[]) {
+    this.chain = new AiProviderChain(providers);
   }
 
   async assess(
     request: TypedAnswerAssessmentRequest,
   ): Promise<TypedAnswerAssessmentOutcome> {
-    let lastError: unknown;
-    for (const provider of this.providers) {
-      const breaker = this.breakers.get(provider.name);
-      if (breaker && !breaker.canRequest()) continue;
-      try {
-        const result = await provider.assess(request);
-        breaker?.success();
-        return {
-          result,
-          servedBy: provider.name,
-          ...(provider.model ? { model: provider.model } : {}),
-        };
-      } catch (error) {
-        breaker?.failure();
-        lastError = error;
-      }
-    }
-    throw lastError instanceof Error
-      ? lastError
-      : new Error("No answer assessment provider available.");
+    const { provider, result } = await this.chain.run(
+      (candidate) => candidate.assess(request),
+      () => new Error("No answer assessment provider available."),
+    );
+    return {
+      result,
+      servedBy: provider.name,
+      ...(provider.model ? { model: provider.model } : {}),
+    };
   }
 }
 
 export function createTypedAnswerAssessor(
   env: ApiEnvironment,
 ): CompositeTypedAnswerAssessor | null {
-  const shared = {
-    timeoutMs: env.AI_REQUEST_TIMEOUT_MS,
-    maxRetries: env.AI_MAX_RETRIES,
-  };
-  const providers: TypedAnswerAssessor[] = [];
-  for (const name of env.AI_PROVIDER_ORDER) {
-    if (name === "gemini" && env.GEMINI_API_KEY)
-      providers.push(
-        new GeminiTypedAnswerAssessor({
-          apiKey: env.GEMINI_API_KEY,
-          model: env.GEMINI_MODEL,
-          ...shared,
-        }),
-      );
-    if (name === "groq" && env.GROQ_API_KEY)
-      providers.push(
-        new GroqTypedAnswerAssessor({
-          apiKey: env.GROQ_API_KEY,
-          model: env.GROQ_MODEL,
-          ...shared,
-        }),
-      );
-  }
+  const providers = configuredAiProviders(env).map(({ name, config }) =>
+    name === "gemini" ? geminiAssessor(config) : groqAssessor(config),
+  );
   return providers.length > 0
     ? new CompositeTypedAnswerAssessor(providers)
     : null;

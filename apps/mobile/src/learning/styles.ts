@@ -1,7 +1,7 @@
-import { StyleSheet } from "react-native";
-import { colors, radii, spacing, typography } from "@shellty/ui";
+import { radii, spacing, typography } from "@shellty/ui";
+import { createThemedStyles } from "../ui/theme";
 
-export const styles = StyleSheet.create({
+export const useStyles = createThemedStyles((colors) => ({
   flow: { gap: spacing[3] },
   flex: { flex: 1 },
   title: { ...typography.heading, color: colors.textPrimary },
@@ -19,7 +19,7 @@ export const styles = StyleSheet.create({
   },
   level: {
     ...typography.title,
-    color: colors.actionPrimary,
+    color: colors.textAction,
     backgroundColor: colors.surfaceBlue,
     borderRadius: radii.pill,
     paddingHorizontal: spacing[3],
@@ -38,12 +38,6 @@ export const styles = StyleSheet.create({
     color: colors.textOnInverseMuted,
     fontSize: 13,
   },
-  moduleCard: {
-    borderRadius: radii.lg,
-    backgroundColor: colors.backgroundInverse,
-    padding: spacing[4],
-  },
-  moduleTitle: { ...typography.title, color: colors.textInverse },
   lessonCard: {
     minHeight: 74,
     flexDirection: "row",
@@ -55,16 +49,6 @@ export const styles = StyleSheet.create({
     borderColor: colors.borderDefault,
     backgroundColor: colors.backgroundCard,
   },
-  lessonCardActive: { borderWidth: 2, borderColor: colors.actionPrimary },
-  lessonIcon: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: colors.actionPrimary,
-  },
-  lessonIconText: { color: colors.textInverse, fontSize: 18 },
   optionTitle: { ...typography.title, color: colors.textPrimary },
   detail: {
     ...typography.body,
@@ -72,7 +56,7 @@ export const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
-  chevron: { color: colors.actionPrimary, fontSize: 24 },
+  chevron: { color: colors.textAction, fontSize: 24 },
   reviewBanner: {
     flexDirection: "row",
     alignItems: "center",
@@ -83,8 +67,8 @@ export const styles = StyleSheet.create({
   },
   reviewCount: {
     ...typography.title,
-    color: colors.textInverse,
-    backgroundColor: colors.actionSupport,
+    color: colors.textOnStatus,
+    backgroundColor: colors.success,
     borderRadius: radii.pill,
     paddingHorizontal: spacing[3],
     paddingVertical: spacing[2],
@@ -143,26 +127,48 @@ export const styles = StyleSheet.create({
     fontSize: 21,
     lineHeight: 28,
   },
+  exerciseGuide: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[3],
+    padding: spacing[2],
+    borderRadius: radii.xl,
+    borderWidth: 1,
+    borderColor: colors.borderBlue,
+    backgroundColor: colors.surfaceBlue,
+  },
+  exerciseGuideText: {
+    flex: 1,
+    minWidth: 0,
+    gap: spacing[1],
+    paddingVertical: spacing[1],
+  },
+  exerciseGuideName: {
+    ...typography.title,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.textAction,
+  },
   promptCard: {
     borderRadius: radii.xl,
-    backgroundColor: colors.backgroundInverse,
+    backgroundColor: colors.brandPanel,
     padding: spacing[6],
     gap: spacing[4],
   },
   prompt: {
     ...typography.heading,
-    color: colors.textInverse,
+    color: colors.brandPanelText,
     textAlign: "center",
   },
   promptTranslation: {
     ...typography.body,
-    color: colors.textOnInverseMuted,
+    color: colors.brandPanelMuted,
     fontSize: 14,
     lineHeight: 21,
     textAlign: "center",
   },
   promptDictionarySelection: {
-    color: colors.linkOnInverse,
+    color: colors.brandCyan,
     textDecorationLine: "underline",
   },
   listeningPromptIcon: {
@@ -175,7 +181,7 @@ export const styles = StyleSheet.create({
     backgroundColor: colors.actionPrimary,
   },
   listeningPromptIconText: {
-    color: colors.textInverse,
+    color: colors.textOnPrimary,
     fontSize: 22,
     marginLeft: 3,
   },
@@ -192,27 +198,17 @@ export const styles = StyleSheet.create({
   },
   thaiPromptDisplay: {
     ...typography.thai,
-    color: colors.textInverse,
+    color: colors.brandPanelText,
     fontSize: 24,
     lineHeight: 38,
     textAlign: "center",
   },
   options: { gap: spacing[3] },
-  answerPreview: {
-    borderRadius: radii.lg,
-    padding: spacing[4],
-    gap: spacing[2],
-    backgroundColor: colors.surfaceTeal,
-  },
   answerPreviewLabel: {
     ...typography.body,
     fontSize: 12,
-    color: colors.actionSupport,
+    color: colors.success,
     textTransform: "uppercase",
-  },
-  answerPreviewText: {
-    ...typography.title,
-    color: colors.textPrimary,
   },
   celebration: { fontSize: 56, textAlign: "center" },
   option: {
@@ -228,17 +224,15 @@ export const styles = StyleSheet.create({
     borderColor: colors.accentTeal,
     backgroundColor: colors.surfaceTeal,
   },
-  optionSelectedText: { color: colors.actionSupport },
+  optionSelectedText: { color: colors.success },
   optionExpected: {
     borderColor: colors.actionSupport,
     backgroundColor: colors.surfaceTeal,
   },
-  optionExpectedText: { color: colors.success },
   optionRejected: {
     borderColor: colors.error,
     backgroundColor: colors.surfaceRose,
   },
-  optionRejectedText: { color: colors.error },
   input: {
     minHeight: 54,
     borderWidth: 2,
@@ -260,19 +254,9 @@ export const styles = StyleSheet.create({
   },
   tutorHintLabel: {
     ...typography.title,
-    color: colors.actionPrimary,
+    color: colors.textAction,
     fontSize: 12,
     textTransform: "uppercase",
-  },
-  correct: {
-    borderRadius: radii.lg,
-    padding: spacing[4],
-    backgroundColor: colors.surfaceTeal,
-  },
-  incorrect: {
-    borderRadius: radii.lg,
-    padding: spacing[4],
-    backgroundColor: colors.surfaceRose,
   },
   feedbackPanel: {
     gap: spacing[3],
@@ -304,12 +288,12 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 18,
   },
-  feedbackIconCorrect: { backgroundColor: colors.actionSupport },
+  feedbackIconCorrect: { backgroundColor: colors.success },
   feedbackIconPartial: { backgroundColor: colors.warning },
   feedbackIconIncorrect: { backgroundColor: colors.error },
   feedbackIconText: {
     ...typography.title,
-    color: colors.textInverse,
+    color: colors.textOnStatus,
   },
   feedbackTitle: { ...typography.title, color: colors.textPrimary },
   feedbackBody: {
@@ -317,36 +301,7 @@ export const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 13,
   },
-  theoryContainer: { gap: spacing[4] },
   theorySection: { gap: spacing[3] },
-  theoryBody: { ...typography.body, color: colors.textPrimary, lineHeight: 26 },
-  theoryFormula: {
-    gap: spacing[3],
-    padding: spacing[4],
-    borderRadius: radii.md,
-    backgroundColor: colors.backgroundCard,
-    borderWidth: 1,
-    borderColor: colors.borderDefault,
-  },
-  theoryExample: {
-    gap: spacing[2],
-    padding: spacing[3],
-    borderRadius: radii.md,
-    backgroundColor: colors.backgroundCard,
-  },
-  theoryLevels: { flexDirection: "row", flexWrap: "wrap", gap: spacing[2] },
-  theoryLevel: {
-    minWidth: 48,
-    minHeight: 48,
-    paddingHorizontal: spacing[3],
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.borderDefault,
-    backgroundColor: colors.backgroundCard,
-  },
-  theoryLevelSelected: { borderWidth: 2, borderColor: colors.actionPrimary },
   expectedAnswerCard: {
     gap: spacing[1],
     padding: spacing[3],
@@ -393,22 +348,13 @@ export const styles = StyleSheet.create({
   },
   transcriptWord: {
     ...typography.body,
-    color: colors.actionPrimary,
+    color: colors.textAction,
     textDecorationLine: "underline",
   },
-  dictionaryCard: {
-    borderRadius: radii.xl,
-    borderWidth: 1,
-    borderColor: colors.borderDefault,
-    backgroundColor: colors.backgroundCard,
-    padding: spacing[5],
-    gap: spacing[3],
-  },
-  dictionaryTerm: { ...typography.heading, color: colors.actionPrimary },
   dynamicBadge: {
     ...typography.body,
     alignSelf: "flex-start",
-    color: colors.actionSupport,
+    color: colors.success,
     backgroundColor: colors.surfaceTeal,
     borderRadius: radii.pill,
     paddingHorizontal: spacing[3],
@@ -453,7 +399,7 @@ export const styles = StyleSheet.create({
   },
   dictionaryTransliteration: {
     ...typography.thai,
-    color: colors.actionSupport,
+    color: colors.success,
   },
   dictionarySection: {
     gap: spacing[2],
@@ -472,27 +418,9 @@ export const styles = StyleSheet.create({
   },
   dictionaryTranslation: {
     ...typography.title,
-    color: colors.actionPrimary,
+    color: colors.textAction,
   },
   speechRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing[2] },
-  primaryButton: {
-    minHeight: 54,
-    alignSelf: "stretch",
-    flexDirection: "row",
-    gap: spacing[2],
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radii.lg,
-    backgroundColor: colors.actionPrimary,
-    paddingHorizontal: spacing[4],
-    paddingVertical: spacing[3],
-    marginTop: spacing[2],
-  },
-  primaryButtonText: {
-    ...typography.title,
-    color: colors.textInverse,
-    textAlign: "center",
-  },
   smallButton: {
     minHeight: 44,
     justifyContent: "center",
@@ -509,7 +437,7 @@ export const styles = StyleSheet.create({
   },
   smallButtonText: {
     ...typography.body,
-    color: colors.actionPrimary,
+    color: colors.textAction,
     fontSize: 12,
   },
   smallButtonTextActive: { fontWeight: "700" },
@@ -518,7 +446,7 @@ export const styles = StyleSheet.create({
   badge: {
     alignSelf: "flex-start",
     ...typography.title,
-    color: colors.actionSupport,
+    color: colors.success,
     backgroundColor: colors.surfaceTeal,
     borderRadius: radii.pill,
     paddingHorizontal: spacing[3],
@@ -546,7 +474,7 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.backgroundCard,
   },
-  summaryScore: { ...typography.display, color: colors.actionSupport },
+  summaryScore: { ...typography.display, color: colors.success },
   summaryScoreLabel: {
     ...typography.body,
     color: colors.textSecondary,
@@ -571,7 +499,7 @@ export const styles = StyleSheet.create({
   },
   summaryMetricValue: {
     ...typography.heading,
-    color: colors.actionPrimary,
+    color: colors.textAction,
   },
   summaryMetricLabel: {
     ...typography.body,
@@ -623,7 +551,7 @@ export const styles = StyleSheet.create({
   },
   ratingOptionTitle: {
     ...typography.title,
-    color: colors.actionPrimary,
+    color: colors.textAction,
     fontSize: 13,
   },
   ratingOptionHint: {
@@ -659,4 +587,4 @@ export const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-});
+}));

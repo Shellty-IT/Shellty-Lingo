@@ -16,6 +16,7 @@ const ports = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  Image: "Image",
   View: "View",
   Text: "Text",
   Pressable: "Pressable",

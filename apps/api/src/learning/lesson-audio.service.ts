@@ -8,8 +8,8 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { ApiEnvironment } from "@shellty/config";
 import type { LessonAudioResponse } from "@shellty/api-contracts";
 import { API_ENVIRONMENT } from "../core/app-logger";
+import { notFound } from "../core/request-input";
 import { PrismaService } from "../core/prisma.service";
-import { notFound } from "./learning-support";
 
 @Injectable()
 export class LessonAudioService {

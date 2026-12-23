@@ -2,13 +2,17 @@ import type { ApiEnvironment } from "@shellty/config";
 import type { CourseLanguage, InterfaceLocale } from "@shellty/api-contracts";
 
 import { AiCircuitBreaker } from "./ai-provider";
+import { AiHttpError, withRetry } from "./ai-http";
 import {
-  AiHttpError,
-  assertAiHttpResponse,
-  fetchWithTimeout,
-  withRetry,
-} from "./ai-http";
-import { estimateTokens } from "./ai-prompt";
+  configuredAiProviders,
+  requestGemini,
+  requestGroq,
+  strictJsonSchema,
+  type AiModelConfig,
+  type AiModelReply,
+  type ConfiguredAiProvider,
+} from "./ai-model-client";
+import { estimateTokens, languageName, parseJsonObject } from "./ai-prompt";
 
 export const EXERCISE_TUTOR_AI_PROVIDER = Symbol("EXERCISE_TUTOR_AI_PROVIDER");
 
@@ -76,23 +80,19 @@ const geminiThinking = (model: string) => {
   return {};
 };
 
-interface TutorConfig {
-  apiKey: string;
-  model: string;
-  timeoutMs: number;
-  maxRetries: number;
-}
-
 interface HintSafetyReview {
   safe: boolean;
   reason: "safe" | "answer" | "translation" | "spelling" | "completion";
 }
 
-const languageName: Record<CourseLanguage | InterfaceLocale, string> = {
-  en: "English",
-  th: "Thai",
-  pl: "Polish",
-};
+const hintFocuses = ["meaning", "grammar", "vocabulary", "word_order"];
+const reviewReasons = [
+  "safe",
+  "answer",
+  "translation",
+  "spelling",
+  "completion",
+];
 
 const MAX_TEXT = 2_000;
 
@@ -144,19 +144,11 @@ const safetyInput = (request: ExerciseTutorHintRequest, hint: string): string =>
   });
 
 export function parseHintSafetyReview(raw: string): HintSafetyReview {
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start < 0 || end <= start)
-    throw new Error("Hint safety response contained no JSON object.");
-  const parsed = JSON.parse(raw.slice(start, end + 1)) as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    throw new Error("Hint safety response was not an object.");
-  const value = parsed as Record<string, unknown>;
-  const reasons = ["safe", "answer", "translation", "spelling", "completion"];
+  const value = parseJsonObject(raw, "Hint safety response");
   if (
     typeof value["safe"] !== "boolean" ||
     typeof value["reason"] !== "string" ||
-    !reasons.includes(value["reason"]) ||
+    !reviewReasons.includes(value["reason"]) ||
     (value["safe"] && value["reason"] !== "safe") ||
     (!value["safe"] && value["reason"] === "safe")
   )
@@ -167,21 +159,13 @@ export function parseHintSafetyReview(raw: string): HintSafetyReview {
 export function parseExerciseTutorHint(
   raw: string,
 ): Omit<ExerciseTutorHintResult, "inputTokens" | "outputTokens"> {
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start < 0 || end <= start)
-    throw new Error("Exercise tutor response contained no JSON object.");
-  const parsed = JSON.parse(raw.slice(start, end + 1)) as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    throw new Error("Exercise tutor response was not an object.");
-  const value = parsed as Record<string, unknown>;
-  const focuses = ["meaning", "grammar", "vocabulary", "word_order"];
+  const value = parseJsonObject(raw, "Exercise tutor response");
   if (
     typeof value["hint"] !== "string" ||
     !value["hint"].trim() ||
     value["hint"].length > 600 ||
     typeof value["focus"] !== "string" ||
-    !focuses.includes(value["focus"])
+    !hintFocuses.includes(value["focus"])
   )
     throw new Error("Exercise tutor response did not match its schema.");
   return {
@@ -190,292 +174,114 @@ export function parseExerciseTutorHint(
   };
 }
 
-class GroqExerciseTutor implements ExerciseTutorProvider {
-  readonly name = "groq";
-
-  get model(): string {
-    return this.config.model;
-  }
-
-  constructor(
-    private readonly config: TutorConfig,
-    private readonly endpoint = "https://api.groq.com/openai/v1/chat/completions",
-  ) {}
-
-  hint(
-    request: ExerciseTutorHintRequest,
-    deadline: number,
-  ): Promise<ExerciseTutorHintResult> {
-    const system = exerciseTutorHintPrompt(request);
-    const input = tutorInput(request);
-    return withRetry(
-      async () => {
-        const response = await fetchWithTimeout(
-          this.endpoint,
-          {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${this.config.apiKey}`,
-              "content-type": "application/json",
-              accept: "application/json",
-            },
-            body: JSON.stringify({
-              model: this.config.model,
-              temperature: 0,
-              max_completion_tokens: 768,
-              reasoning_effort: "low",
-              response_format: {
-                type: "json_schema",
-                json_schema: {
-                  name: "exercise_tutor_hint",
-                  strict: true,
-                  schema: {
-                    type: "object",
-                    additionalProperties: false,
-                    required: ["hint", "focus"],
-                    properties: {
-                      hint: { type: "string", minLength: 1, maxLength: 600 },
-                      focus: {
-                        type: "string",
-                        enum: [
-                          "meaning",
-                          "grammar",
-                          "vocabulary",
-                          "word_order",
-                        ],
-                      },
-                    },
-                  },
-                },
-              },
-              messages: [
-                { role: "system", content: system },
-                { role: "user", content: input },
-              ],
-            }),
-          },
-          remainingTimeout(this.config.timeoutMs, deadline),
-        );
-        assertAiHttpResponse(response, "Groq exercise tutor");
-        const body = (await response.json()) as {
-          choices?: Array<{
-            finish_reason?: string;
-            message?: { content?: string };
-          }>;
-          usage?: { prompt_tokens?: number; completion_tokens?: number };
-        };
-        const content = body.choices?.[0]?.message?.content;
-        if (body.choices?.[0]?.finish_reason === "length")
-          throw new Error("Groq exercise tutor response was truncated.");
-        if (!content)
-          throw new Error("Groq exercise tutor returned no content.");
-        const generated = parseExerciseTutorHint(content);
-        const reviewInput = safetyInput(request, generated.hint);
-        const reviewResponse = await fetchWithTimeout(
-          this.endpoint,
-          {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${this.config.apiKey}`,
-              "content-type": "application/json",
-              accept: "application/json",
-            },
-            body: JSON.stringify({
-              model: this.config.model,
-              temperature: 0,
-              max_completion_tokens: 384,
-              reasoning_effort: "low",
-              response_format: {
-                type: "json_schema",
-                json_schema: {
-                  name: "exercise_hint_safety",
-                  strict: true,
-                  schema: {
-                    type: "object",
-                    additionalProperties: false,
-                    required: ["safe", "reason"],
-                    properties: {
-                      safe: { type: "boolean" },
-                      reason: {
-                        type: "string",
-                        enum: [
-                          "safe",
-                          "answer",
-                          "translation",
-                          "spelling",
-                          "completion",
-                        ],
-                      },
-                    },
-                  },
-                },
-              },
-              messages: [
-                { role: "system", content: safetyPrompt },
-                { role: "user", content: reviewInput },
-              ],
-            }),
-          },
-          remainingTimeout(this.config.timeoutMs, deadline),
-        );
-        assertAiHttpResponse(reviewResponse, "Groq hint safety reviewer");
-        const reviewBody = (await reviewResponse.json()) as {
-          choices?: Array<{
-            finish_reason?: string;
-            message?: { content?: string };
-          }>;
-          usage?: { prompt_tokens?: number; completion_tokens?: number };
-        };
-        const reviewContent = reviewBody.choices?.[0]?.message?.content;
-        if (reviewBody.choices?.[0]?.finish_reason === "length")
-          throw new Error("Groq hint safety response was truncated.");
-        if (!reviewContent)
-          throw new Error("Groq hint safety reviewer returned no content.");
-        const review = parseHintSafetyReview(reviewContent);
-        if (!review.safe)
-          throw new Error(`Unsafe exercise hint: ${review.reason}.`);
-        return {
-          ...generated,
-          inputTokens:
-            (body.usage?.prompt_tokens ??
-              estimateTokens(`${system} ${input}`)) +
-            (reviewBody.usage?.prompt_tokens ??
-              estimateTokens(`${safetyPrompt} ${reviewInput}`)),
-          outputTokens:
-            (body.usage?.completion_tokens ?? estimateTokens(content)) +
-            (reviewBody.usage?.completion_tokens ??
-              estimateTokens(reviewContent)),
-        };
-      },
-      this.config.maxRetries,
-      { failoverOnRateLimit: true },
-    );
-  }
+interface TutorStep {
+  label: string;
+  system: string;
+  input: string;
+  maxTokens: number;
+  schema: ReturnType<typeof strictJsonSchema>;
 }
 
-class GeminiExerciseTutor implements ExerciseTutorProvider {
-  readonly name = "gemini";
+const hintSchema = strictJsonSchema("exercise_tutor_hint", {
+  hint: { type: "string", minLength: 1, maxLength: 600 },
+  focus: { type: "string", enum: hintFocuses },
+});
 
-  get model(): string {
-    return this.config.model;
+const safetySchema = strictJsonSchema("exercise_hint_safety", {
+  safe: { type: "boolean" },
+  reason: { type: "string", enum: reviewReasons },
+});
+
+const requestStep = {
+  groq: (config: AiModelConfig, step: TutorStep): Promise<AiModelReply> =>
+    requestGroq(config, `Groq ${step.label}`, {
+      temperature: 0,
+      max_completion_tokens: step.maxTokens,
+      reasoning_effort: "low",
+      response_format: step.schema,
+      messages: [
+        { role: "system", content: step.system },
+        { role: "user", content: step.input },
+      ],
+    }),
+  gemini: (config: AiModelConfig, step: TutorStep): Promise<AiModelReply> =>
+    requestGemini(config, `Gemini ${step.label}`, {
+      systemInstruction: { parts: [{ text: step.system }] },
+      contents: [{ role: "user", parts: [{ text: step.input }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        maxOutputTokens: step.maxTokens,
+        ...geminiThinking(config.model),
+      },
+    }),
+};
+
+class ModelExerciseTutor implements ExerciseTutorProvider {
+  readonly name: ConfiguredAiProvider["name"];
+  readonly model: string;
+  private readonly config: AiModelConfig;
+
+  constructor({ name, config }: ConfiguredAiProvider) {
+    this.name = name;
+    this.model = config.model;
+    this.config = config;
   }
-
-  constructor(
-    private readonly config: TutorConfig,
-    private readonly baseUrl = "https://generativelanguage.googleapis.com/v1beta",
-  ) {}
 
   hint(
     request: ExerciseTutorHintRequest,
     deadline: number,
   ): Promise<ExerciseTutorHintResult> {
-    const system = exerciseTutorHintPrompt(request);
-    const input = tutorInput(request);
-    const url = `${this.baseUrl}/models/${encodeURIComponent(this.config.model)}:generateContent`;
     return withRetry(
       async () => {
-        const response = await fetchWithTimeout(
-          url,
+        const generation = await this.run(
           {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              accept: "application/json",
-              "x-goog-api-key": this.config.apiKey,
-            },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: system }] },
-              contents: [{ role: "user", parts: [{ text: input }] }],
-              generationConfig: {
-                responseMimeType: "application/json",
-                maxOutputTokens: 768,
-                ...geminiThinking(this.config.model),
-              },
-            }),
+            label: "exercise tutor",
+            system: exerciseTutorHintPrompt(request),
+            input: tutorInput(request),
+            maxTokens: 768,
+            schema: hintSchema,
           },
-          remainingTimeout(this.config.timeoutMs, deadline),
+          deadline,
         );
-        assertAiHttpResponse(response, "Gemini exercise tutor");
-        const body = (await response.json()) as {
-          candidates?: Array<{
-            finishReason?: string;
-            content?: { parts?: Array<{ text?: string; thought?: boolean }> };
-          }>;
-          usageMetadata?: {
-            promptTokenCount?: number;
-            candidatesTokenCount?: number;
-          };
-        };
-        const content = body.candidates?.[0]?.content?.parts
-          ?.filter((part) => !part.thought)
-          ?.map((part) => part.text ?? "")
-          .join("");
-        if (body.candidates?.[0]?.finishReason === "MAX_TOKENS")
-          throw new Error("Gemini exercise tutor response was truncated.");
-        if (!content)
-          throw new Error("Gemini exercise tutor returned no content.");
-        const generated = parseExerciseTutorHint(content);
-        const reviewInput = safetyInput(request, generated.hint);
-        const reviewResponse = await fetchWithTimeout(
-          url,
+        const generated = parseExerciseTutorHint(generation.content);
+        const safety = await this.run(
           {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              accept: "application/json",
-              "x-goog-api-key": this.config.apiKey,
-            },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: safetyPrompt }] },
-              contents: [{ role: "user", parts: [{ text: reviewInput }] }],
-              generationConfig: {
-                responseMimeType: "application/json",
-                maxOutputTokens: 384,
-                ...geminiThinking(this.config.model),
-              },
-            }),
+            label: "hint safety reviewer",
+            system: safetyPrompt,
+            input: safetyInput(request, generated.hint),
+            maxTokens: 384,
+            schema: safetySchema,
           },
-          remainingTimeout(this.config.timeoutMs, deadline),
+          deadline,
         );
-        assertAiHttpResponse(reviewResponse, "Gemini hint safety reviewer");
-        const reviewBody = (await reviewResponse.json()) as {
-          candidates?: Array<{
-            finishReason?: string;
-            content?: { parts?: Array<{ text?: string; thought?: boolean }> };
-          }>;
-          usageMetadata?: {
-            promptTokenCount?: number;
-            candidatesTokenCount?: number;
-          };
-        };
-        const reviewContent = reviewBody.candidates?.[0]?.content?.parts
-          ?.filter((part) => !part.thought)
-          ?.map((part) => part.text ?? "")
-          .join("");
-        if (reviewBody.candidates?.[0]?.finishReason === "MAX_TOKENS")
-          throw new Error("Gemini hint safety response was truncated.");
-        if (!reviewContent)
-          throw new Error("Gemini hint safety reviewer returned no content.");
-        const review = parseHintSafetyReview(reviewContent);
+        const review = parseHintSafetyReview(safety.content);
         if (!review.safe)
           throw new Error(`Unsafe exercise hint: ${review.reason}.`);
         return {
           ...generated,
-          inputTokens:
-            (body.usageMetadata?.promptTokenCount ??
-              estimateTokens(`${system} ${input}`)) +
-            (reviewBody.usageMetadata?.promptTokenCount ??
-              estimateTokens(`${safetyPrompt} ${reviewInput}`)),
-          outputTokens:
-            (body.usageMetadata?.candidatesTokenCount ??
-              estimateTokens(content)) +
-            (reviewBody.usageMetadata?.candidatesTokenCount ??
-              estimateTokens(reviewContent)),
+          inputTokens: generation.inputTokens + safety.inputTokens,
+          outputTokens: generation.outputTokens + safety.outputTokens,
         };
       },
       this.config.maxRetries,
       { failoverOnRateLimit: true },
     );
+  }
+
+  private async run(step: TutorStep, deadline: number) {
+    const timeoutMs = remainingTimeout(this.config.timeoutMs, deadline);
+    const reply = await requestStep[this.name](
+      { ...this.config, timeoutMs },
+      step,
+    );
+    if (reply.truncated)
+      throw new Error(`${this.name} ${step.label} response was truncated.`);
+    return {
+      content: reply.content,
+      inputTokens:
+        reply.inputTokens ?? estimateTokens(`${step.system} ${step.input}`),
+      outputTokens: reply.outputTokens ?? estimateTokens(reply.content),
+    };
   }
 }
 
@@ -557,38 +363,25 @@ export function createExerciseTutor(
   env: ApiEnvironment,
   onFailure?: (failure: TutorModelFailure) => void,
 ): CompositeExerciseTutor | null {
-  const shared = {
-    timeoutMs: Math.min(env.AI_REQUEST_TIMEOUT_MS, 8000),
-    // Try another model instead of regenerating and re-reviewing the same hint.
-    maxRetries: 0,
+  const fallbackModels = {
+    groq: env.AI_TUTOR_GROQ_FALLBACK_MODELS ?? [],
+    gemini: env.AI_TUTOR_GEMINI_FALLBACK_MODELS ?? [],
   };
-  const providers: ExerciseTutorProvider[] = [];
-  for (const name of env.AI_PROVIDER_ORDER) {
-    if (name === "groq" && env.GROQ_API_KEY)
-      for (const model of new Set([
-        env.GROQ_MODEL,
-        ...(env.AI_TUTOR_GROQ_FALLBACK_MODELS ?? []),
-      ]))
-        providers.push(
-          new GroqExerciseTutor({
-            apiKey: env.GROQ_API_KEY,
+  const providers = configuredAiProviders(env).flatMap(({ name, config }) =>
+    [...new Set([config.model, ...fallbackModels[name]])].map(
+      (model) =>
+        new ModelExerciseTutor({
+          name,
+          config: {
+            ...config,
             model,
-            ...shared,
-          }),
-        );
-    if (name === "gemini" && env.GEMINI_API_KEY)
-      for (const model of new Set([
-        env.GEMINI_MODEL,
-        ...(env.AI_TUTOR_GEMINI_FALLBACK_MODELS ?? []),
-      ]))
-        providers.push(
-          new GeminiExerciseTutor({
-            apiKey: env.GEMINI_API_KEY,
-            model,
-            ...shared,
-          }),
-        );
-  }
+            timeoutMs: Math.min(config.timeoutMs, 8000),
+            // Try another model instead of regenerating and re-reviewing the same hint.
+            maxRetries: 0,
+          },
+        }),
+    ),
+  );
   return providers.length > 0
     ? new CompositeExerciseTutor(
         providers,

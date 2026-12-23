@@ -1,6 +1,7 @@
 import type {
   CourseLanguage,
   InterfaceLocale,
+  LessonTarget,
   TodayPlanItemKind,
   TodayPlanResponse,
 } from "@shellty/api-contracts";
@@ -10,7 +11,12 @@ export interface PlanInput {
   locale: InterfaceLocale;
   dailyMinutes: number;
   dueReviews: number;
-  nextLesson?: { slug: string; title: string; minutes: number };
+  nextLesson?: {
+    slug: string;
+    title: string;
+    minutes: number;
+    target?: LessonTarget;
+  };
   thaiUnitsRemaining?: number;
   conversationRecommended?: boolean;
   completedItems?: number;
@@ -69,10 +75,20 @@ export function buildTodayPlan(input: PlanInput): TodayPlanResponse {
     detail: string,
     preferredMinutes: number,
     action: string,
+    lessonTarget?: LessonTarget,
   ) => {
-    if (remaining <= 0) return;
+    if (remaining <= 0 || items.length >= 3) return;
     const minutes = minutesFor(remaining, preferredMinutes);
-    items.push({ id, kind, title, detail, minutes, completed: false, action });
+    items.push({
+      id,
+      kind,
+      title,
+      detail,
+      minutes,
+      completed: false,
+      action,
+      ...(lessonTarget ? { lessonTarget } : {}),
+    });
     remaining -= minutes;
   };
 
@@ -93,6 +109,7 @@ export function buildTodayPlan(input: PlanInput): TodayPlanResponse {
       copy.lessonDetail,
       input.nextLesson.minutes,
       `lesson:${input.nextLesson.slug}`,
+      input.nextLesson.target,
     );
   if (input.language === "th" && (input.thaiUnitsRemaining ?? 0) > 0)
     add("thai", "thai-script", copy.thaiTitle, copy.thaiDetail, 4, "thai");
@@ -167,11 +184,16 @@ export function localDateKey(instant: Date, timeZone: string): string {
   return calendarDate(parts.year, parts.month, parts.day);
 }
 
-const shiftDateKey = (key: string, days: number): string => {
+export const shiftDateKey = (key: string, days: number): string => {
   const [year = 0, month = 1, day = 1] = key.split("-").map(Number);
   const shifted = new Date(Date.UTC(year, month - 1, day + days));
   return shifted.toISOString().slice(0, 10);
 };
+
+export function weekStartKey(day: string): string {
+  const weekday = new Date(day).getUTCDay();
+  return shiftDateKey(day, -((weekday + 6) % 7));
+}
 
 const localMidnight = (
   year: number,
@@ -243,13 +265,12 @@ export function localDayRange(
   };
 }
 
-export function calculateStreak(
-  eventDates: Date[],
-  now: Date,
-  timeZone = "UTC",
+export function calculateCalendarStreak(
+  activeDates: string[],
+  today: string,
 ): number {
-  const days = new Set(eventDates.map((date) => localDateKey(date, timeZone)));
-  let cursor = localDateKey(now, timeZone);
+  const days = new Set(activeDates);
+  let cursor = today;
   if (!days.has(cursor)) cursor = shiftDateKey(cursor, -1);
   let streak = 0;
   while (days.has(cursor)) {

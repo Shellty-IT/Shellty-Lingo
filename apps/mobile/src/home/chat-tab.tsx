@@ -24,9 +24,8 @@ import type {
   VoiceConversationTurnResponse,
 } from "@shellty/api-contracts";
 import type { Locale, TranslationMap } from "@shellty/i18n";
-import { colors } from "@shellty/ui";
 
-import { ApiRequestError, idempotencyKey } from "../api";
+import { ApiRequestError, apiRequest, idempotencyKey } from "../api";
 import { discardLocalRecording, recordingToBase64 } from "../local-recording";
 import {
   useCompleteConversation,
@@ -42,8 +41,10 @@ import { speak } from "../speech";
 import { SpeechRateControl, type SpeechRate } from "../ui/speech-rate-control";
 import { StatePanel } from "../ui/state-panel";
 import { conversationProgress } from "./conversation-presentation";
-import { PrimaryButton } from "./shared";
-import { styles } from "./styles";
+import { PrimaryButton } from "../ui/primary-button";
+import { MajaPortrait } from "../ui/learning-illustrations";
+import { useStyles } from "./styles";
+import { useTheme } from "../ui/theme";
 
 const correctionModes: CorrectionMode[] = [
   "after_each_message",
@@ -93,6 +94,8 @@ export function ChatTab({
   onActionError,
   voiceEnabled,
   onFocusedChange,
+  lessonSessionId,
+  onOpenReviews,
 }: {
   token: string;
   locale: Locale;
@@ -102,7 +105,11 @@ export function ChatTab({
   onActionError: () => void;
   voiceEnabled: boolean;
   onFocusedChange: (focused: boolean) => void;
+  lessonSessionId?: string;
+  onOpenReviews: () => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const queryClient = useQueryClient();
   const scenariosQuery = useScenarios(token, language);
   const startMutation = useStartConversation(token);
@@ -118,6 +125,8 @@ export function ChatTab({
   const [showPreparation, setShowPreparation] = useState(false);
   const [mode, setMode] = useState<CorrectionMode>("important_only");
   const [summary, setSummary] = useState<ConversationSummary | null>(null);
+  const [savedCorrections, setSavedCorrections] = useState<number[]>([]);
+  const [savingCorrection, setSavingCorrection] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [turnKey, setTurnKey] = useState("");
   const [startKey, setStartKey] = useState("");
@@ -176,7 +185,8 @@ export function ChatTab({
     startMutation.isPending ||
     turnBusy ||
     completeMutation.isPending ||
-    reportMutation.isPending;
+    reportMutation.isPending ||
+    savingCorrection !== null;
 
   const playMessage = (text: string) =>
     speak(text, language === "th" ? "th-TH" : "en-GB", speechRate).catch(
@@ -194,6 +204,7 @@ export function ChatTab({
     setConversationId(null);
     setShowPreparation(false);
     setSummary(null);
+    setSavedCorrections([]);
     setReported(false);
     setFallbackActive(false);
     setVoiceAssessment(null);
@@ -201,7 +212,13 @@ export function ChatTab({
   };
 
   const requestExit = () => {
+    if (savingCorrection !== null) return;
     if (summary) return void resetConversation();
+    if (Platform.OS === "web") {
+      if (globalThis.confirm(copy.exitConversationBody))
+        void resetConversation();
+      return;
+    }
     Alert.alert(copy.exitConversationTitle, copy.exitConversationBody, [
       { text: copy.keepTalking, style: "cancel" },
       {
@@ -225,7 +242,13 @@ export function ChatTab({
       );
     setStartKey(key);
     startMutation.mutate(
-      { language, scenarioId, correctionMode: mode, idempotencyKey: key },
+      {
+        language,
+        scenarioId,
+        correctionMode: mode,
+        idempotencyKey: key,
+        lessonSessionId,
+      },
       {
         onSuccess: (session) => {
           queryClient.setQueryData(
@@ -410,11 +433,16 @@ export function ChatTab({
         {!showPreparation ? (
           <>
             <View style={styles.practiceHero}>
-              <Text style={styles.eyebrow}>{copy.practiceEyebrow}</Text>
-              <Text style={styles.heroTitle}>{copy.practiceTitle}</Text>
+              <View style={styles.recommendedHeader}>
+                <View style={styles.recommendedLead}>
+                  <Text style={styles.eyebrow}>{copy.practiceEyebrow}</Text>
+                  <Text style={styles.heroTitle}>{copy.practiceTitle}</Text>
+                </View>
+                <MajaPortrait scene="teacher" width={84} />
+              </View>
               <Text style={styles.heroText}>{copy.practiceBody}</Text>
               <Text style={styles.practiceTrust}>
-                ✦ {copy.aiConversationNotice}
+                {copy.aiConversationNotice}
               </Text>
             </View>
             <Text style={styles.sectionLabel}>{copy.scenarios}</Text>
@@ -597,6 +625,9 @@ export function ChatTab({
           </View>
           <Text style={styles.eyebrow}>{copy.conversationComplete}</Text>
           <Text style={styles.summaryTitle}>{summary.headline}</Text>
+          {summary.xpEarned ? (
+            <Text style={styles.cardDetail}>+{summary.xpEarned} XP</Text>
+          ) : null}
           <Text style={styles.summaryRecommendation}>
             {summary.recommendation}
           </Text>
@@ -623,11 +654,50 @@ export function ChatTab({
               {copy.noConversationCorrections}
             </Text>
           ) : (
-            summary.corrections.map((item, index) => (
+            summary.corrections.slice(0, 3).map((item, index) => (
               <View key={`${item.original}-${index}`} style={styles.correction}>
                 <Text style={styles.original}>{item.original}</Text>
                 <Text style={styles.corrected}>✓ {item.corrected}</Text>
                 <Text style={styles.cardDetail}>{item.explanation}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={
+                    savingCorrection !== null ||
+                    savedCorrections.includes(index)
+                  }
+                  accessibilityState={{
+                    disabled:
+                      savingCorrection !== null ||
+                      savedCorrections.includes(index),
+                  }}
+                  onPress={() => {
+                    setSavingCorrection(index);
+                    void apiRequest(
+                      `/growth/conversations/${summary.conversationId}/corrections/${index}/save`,
+                      {
+                        token,
+                        method: "POST",
+                      },
+                    )
+                      .then(() => {
+                        setSavedCorrections((items) => [...items, index]);
+                        void queryClient.invalidateQueries({
+                          queryKey: ["learning", "dashboard", token],
+                        });
+                        void queryClient.invalidateQueries({
+                          queryKey: ["growth", "today", token],
+                        });
+                      })
+                      .catch(onActionError)
+                      .finally(() => setSavingCorrection(null));
+                  }}
+                >
+                  <Text style={styles.finish}>
+                    {savedCorrections.includes(index)
+                      ? copy.savedReview
+                      : copy.saveReview}
+                  </Text>
+                </Pressable>
               </View>
             ))
           )}
@@ -652,10 +722,21 @@ export function ChatTab({
           <Text style={styles.sectionLabel}>{copy.recommendedNext}</Text>
           <Text style={styles.cardTitle}>{summary.recommendation}</Text>
         </View>
-        <PrimaryButton
-          label={copy.chooseAnotherScenario}
+        <Pressable
+          accessibilityRole="button"
+          disabled={savingCorrection !== null}
+          accessibilityState={{ disabled: savingCorrection !== null }}
           onPress={() => void resetConversation()}
-        />
+        >
+          <Text style={styles.finish}>{copy.chooseAnotherScenario}</Text>
+        </Pressable>
+        {savedCorrections.length > 0 ? (
+          <PrimaryButton
+            label={copy.reviews}
+            onPress={onOpenReviews}
+            disabled={savingCorrection !== null}
+          />
+        ) : null}
       </View>
     );
   }
@@ -682,6 +763,16 @@ export function ChatTab({
       </View>
       <View style={styles.conversationGoal}>
         <Text style={styles.eyebrow}>{copy.conversationGoal}</Text>
+        {conversation.lessonContext ? (
+          <View>
+            <Text style={styles.sectionLabel}>
+              {conversation.lessonContext.title}
+            </Text>
+            <Text style={styles.cardDetail}>
+              {conversation.lessonContext.goal}
+            </Text>
+          </View>
+        ) : null}
         <Text style={styles.cardTitle}>{conversation.scenario.title}</Text>
         <Text style={styles.cardDetail}>
           {conversation.scenario.description}

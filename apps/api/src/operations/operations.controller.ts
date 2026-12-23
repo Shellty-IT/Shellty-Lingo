@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Patch, Post, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Patch,
+  Post,
+  UseGuards,
+} from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 
 import type { TokenPayload } from "../auth/auth.service";
@@ -31,10 +39,20 @@ export class OperationsController {
       timezone?: string;
       quietHoursStart?: string;
       quietHoursEnd?: string;
+      weekdays?: number[];
+      pushToken?: string;
     },
     @CurrentUser() user: TokenPayload,
   ) {
     return this.operations.updatePreference(user.sub, body);
+  }
+
+  @Delete("notifications/device")
+  revokeDevice(
+    @CurrentUser() user: TokenPayload,
+    @Body() body: { pushToken?: string },
+  ) {
+    return this.operations.revokeDevice(user.sub, body.pushToken);
   }
 
   @Post("support")

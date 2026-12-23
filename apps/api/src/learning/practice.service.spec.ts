@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { AnswerAssessmentService } from "./answer-assessment.service";
 import { PracticeService } from "./practice.service";
 import { requestHash } from "./learning-support";
 const fixture = (
@@ -26,7 +27,13 @@ const fixture = (
       create: vi.fn().mockResolvedValue({ id: "correction" }),
     },
   };
-  return { prisma, service: new PracticeService(prisma as never) };
+  return {
+    prisma,
+    service: new PracticeService(
+      prisma as never,
+      new AnswerAssessmentService(),
+    ),
+  };
 };
 describe("append-only correction practice", () => {
   it("supports older sessions without a stored interface locale", async () => {

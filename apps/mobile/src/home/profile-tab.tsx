@@ -11,8 +11,8 @@ import type {
 } from "@shellty/api-contracts";
 import { learningLevels } from "@shellty/api-contracts";
 import type { TranslationMap } from "@shellty/i18n";
-import { colors } from "@shellty/ui";
 
+import { deviceTimeZone } from "../device-time-zone";
 import {
   useBillingCatalog,
   useRestorePurchases,
@@ -26,10 +26,13 @@ import {
 } from "../queries/operations";
 import { useProgress } from "../queries/growth";
 import { useUpdateCourseLevel } from "../queries/learning";
-import { styles } from "./styles";
+import { useStyles } from "./styles";
+import { useTheme, type ThemePreference } from "../ui/theme";
+import { LearningReminderSettings } from "./learning-reminder-settings";
 
 export function ProfileTab({
   token,
+  userId,
   language,
   locale,
   copy,
@@ -39,6 +42,7 @@ export function ProfileTab({
   onActionError,
 }: {
   token: string;
+  userId: string;
   language: CourseLanguage;
   locale: InterfaceLocale;
   copy: TranslationMap;
@@ -47,6 +51,14 @@ export function ProfileTab({
   onSignOut: () => void;
   onActionError: () => void;
 }) {
+  const styles = useStyles();
+  const { colors, preference, setPreference } = useTheme();
+  const appearance: Array<[ThemePreference, string]> = [
+    ["system", copy.themeSystem],
+    ["light", copy.themeLight],
+    ["dark", copy.themeDark],
+    ["highContrast", copy.themeContrast],
+  ];
   const queryClient = useQueryClient();
   const privacyQuery = usePrivacySettings(token);
   const billingQuery = useBillingCatalog(token);
@@ -55,13 +67,17 @@ export function ProfileTab({
   const toggleNotification = useToggleNotification(token);
   const restorePurchases = useRestorePurchases(token);
   const sandboxPurchase = useSandboxPurchase(token);
-  const requestExport = useRequestDataExport(token);
-  const requestDeletion = useRequestAccountDeletion(token);
+  const requestExport = useRequestDataExport(token, userId);
+  const requestDeletion = useRequestAccountDeletion(token, userId);
   const [confirmDeletion, setConfirmDeletion] = useState(false);
-  const [deletionScheduled, setDeletionScheduled] = useState(false);
+  const [deletionDate, setDeletionDate] = useState<string>();
   const [privacyMessage, setPrivacyMessage] = useState<string | null>(null);
   const [manualLevel, setManualLevel] = useState<LearningLevel | null>(null);
   const privacy = privacyQuery.data;
+  const deletionScheduledFor = deletionDate ?? privacy?.deletionScheduledFor;
+  const learningReminder = privacy?.preferences.find(
+    ({ kind }) => kind === "learning_reminder",
+  );
   const billing = billingQuery.data;
   const currentLevel = manualLevel ?? progressQuery.data?.level;
 
@@ -122,6 +138,34 @@ export function ProfileTab({
   const accountPanel = (
     <>
       <Text style={styles.heading}>{copy.profile}</Text>
+      <Text accessibilityRole="header" style={styles.sectionLabel}>
+        {copy.appearance}
+      </Text>
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={copy.appearance}
+        style={styles.themeOptions}
+      >
+        {appearance.map(([value, label]) => (
+          <Pressable
+            key={value}
+            accessibilityRole="radio"
+            accessibilityLabel={label}
+            accessibilityState={{ checked: preference === value }}
+            aria-checked={preference === value}
+            onPress={() => setPreference(value)}
+            style={[
+              styles.themeOption,
+              preference === value && styles.themeOptionActive,
+            ]}
+          >
+            <Text style={styles.themeCheck} accessible={false}>
+              {preference === value ? "✓" : "○"}
+            </Text>
+            <Text style={styles.themeLabel}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
       <Text style={styles.sectionLabel}>{copy.account}</Text>
       <View style={styles.accountCard}>
         <View style={styles.accountAvatar} accessible={false}>
@@ -276,60 +320,69 @@ export function ProfileTab({
       </Pressable>
 
       <Text style={styles.sectionLabel}>{copy.reminders}</Text>
+      {learningReminder ? (
+        <LearningReminderSettings
+          preference={learningReminder}
+          canEnable={privacy?.learningReminderAvailable !== false}
+          token={token}
+          locale={locale}
+          copy={copy}
+        />
+      ) : null}
       <View style={styles.settingsGroup}>
-        {privacy?.preferences.map((preference, index) => (
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityState={{
-              checked: preference.enabled,
-              disabled: busy,
-            }}
-            disabled={busy}
-            key={preference.kind}
-            style={[
-              styles.settingRow,
-              index < privacy.preferences.length - 1 && styles.settingBorder,
-            ]}
-            onPress={() => {
-              const timezone =
-                Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-              toggleNotification.mutate(
-                {
-                  kind: preference.kind,
-                  enabled: !preference.enabled,
-                  localTime: preference.localTime,
-                  timezone,
-                  quietHoursStart: preference.quietHours.start,
-                  quietHoursEnd: preference.quietHours.end,
-                },
-                { onError: onActionError },
-              );
-            }}
-          >
-            <View style={styles.grow}>
-              <Text style={styles.cardTitle}>
-                {reminderLabel[preference.kind]}
-              </Text>
-              <Text style={styles.cardDetail}>
-                {preference.localTime} · {copy.quietHours}{" "}
-                {preference.quietHours.start}–{preference.quietHours.end}
-              </Text>
-            </View>
-            <View
+        {privacy?.preferences
+          .filter(({ kind }) => kind !== "learning_reminder")
+          .map((preference) => (
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{
+                checked: preference.enabled,
+                disabled: busy,
+              }}
+              disabled={busy}
+              key={preference.kind}
               style={[
-                styles.switchTrack,
-                preference.enabled && styles.switchTrackActive,
+                styles.settingRow,
+                preference.kind === "review_due" && styles.settingBorder,
               ]}
+              onPress={() => {
+                toggleNotification.mutate(
+                  {
+                    kind: preference.kind,
+                    enabled: !preference.enabled,
+                    localTime: preference.localTime,
+                    timezone: deviceTimeZone(),
+                    quietHoursStart: preference.quietHours.start,
+                    quietHoursEnd: preference.quietHours.end,
+                  },
+                  { onError: onActionError },
+                );
+              }}
             >
+              <View style={styles.grow}>
+                <Text style={styles.cardTitle}>
+                  {reminderLabel[preference.kind]}
+                </Text>
+                <Text style={styles.cardDetail}>
+                  {preference.localTime} · {copy.quietHours}{" "}
+                  {preference.quietHours.start}–{preference.quietHours.end}
+                </Text>
+              </View>
               <View
                 style={[
-                  styles.switchThumb,
-                  preference.enabled && styles.switchThumbActive,
+                  styles.switchTrack,
+                  preference.enabled && styles.switchTrackActive,
                 ]}
-              />
-            </View>
-          </Pressable>
-        ))}
+              >
+                <View
+                  style={[
+                    styles.switchThumb,
+                    preference.enabled && styles.switchThumbActive,
+                  ]}
+                />
+              </View>
+            </Pressable>
+          ))}
       </View>
       <Text style={styles.sectionLabel}>{copy.privacy}</Text>
       <View style={styles.info}>
@@ -366,10 +419,9 @@ export function ProfileTab({
             style={styles.dangerButton}
             onPress={() =>
               requestDeletion.mutate(undefined, {
-                onSuccess: () => {
+                onSuccess: ({ scheduledFor }) => {
                   setConfirmDeletion(false);
-                  setDeletionScheduled(true);
-                  setPrivacyMessage(copy.deletionScheduled);
+                  setDeletionDate(scheduledFor);
                 },
                 onError: onActionError,
               })
@@ -390,7 +442,15 @@ export function ProfileTab({
             </Text>
           </Pressable>
         </View>
-      ) : !deletionScheduled ? (
+      ) : deletionScheduledFor ? (
+        <Text accessibilityRole="alert" style={styles.successMessage}>
+          {copy.deletionScheduled}{" "}
+          {new Intl.DateTimeFormat(locale, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }).format(new Date(deletionScheduledFor))}
+        </Text>
+      ) : (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={copy.requestDeletion}
@@ -404,7 +464,7 @@ export function ProfileTab({
         >
           <Text style={styles.deletionLinkText}>{copy.requestDeletion}</Text>
         </Pressable>
-      ) : null}
+      )}
       {privacyMessage ? (
         <Text accessibilityRole="alert" style={styles.successMessage}>
           {privacyMessage}
