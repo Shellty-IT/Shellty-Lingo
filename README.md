@@ -118,32 +118,32 @@ Migracje i seed są własnością aplikacji API w `apps/api/prisma`.
 
 ## Uruchamianie
 
-Wymagane są Node.js `24.12.0`, pnpm `11.13.0` (przez Corepack) i Docker. Pierwsze uruchomienie w PowerShell:
+Wymagane są Node.js `24.12.0`, pnpm `11.29.1` (przez Corepack) i Docker. Pierwsze uruchomienie w PowerShell:
 
 ```powershell
-corepack pnpm@11.13.0 --version
+corepack pnpm@11.29.1 --version
 Copy-Item .env.example .env
 Copy-Item apps/api/.env.example apps/api/.env
 Copy-Item apps/admin/.env.example apps/admin/.env.local
 Copy-Item apps/mobile/.env.example apps/mobile/.env
-corepack pnpm@11.13.0 install --frozen-lockfile
-corepack pnpm@11.13.0 db:up
-corepack pnpm@11.13.0 db:migrate:deploy
-corepack pnpm@11.13.0 db:seed
-corepack pnpm@11.13.0 dev
+corepack pnpm@11.29.1 install --frozen-lockfile
+corepack pnpm@11.29.1 db:up
+corepack pnpm@11.29.1 db:migrate:deploy
+corepack pnpm@11.29.1 db:seed
+corepack pnpm@11.29.1 dev
 ```
 
 `db:seed` publikuje wyłącznie treści demonstracyjne i działa tylko przy `APP_ENV=development` lub `APP_ENV=test`. Treści na staging i produkcję wymagają osobnej recenzji oraz publikacji przez workflow redakcyjny.
 
-API działa na `http://localhost:3001/v1`, a panel na `http://localhost:3002`. Aplikację Expo uruchom osobno przez `corepack pnpm@11.13.0 dev:mobile`. Emulator Android używa domyślnie `10.0.2.2`; fizyczne urządzenie wymaga w `EXPO_PUBLIC_API_URL` adresu IP komputera w sieci lokalnej.
+API działa na `http://localhost:3001/v1`, a panel na `http://localhost:3002`. Aplikację Expo uruchom osobno przez `corepack pnpm@11.29.1 dev:mobile`. Emulator Android używa domyślnie `10.0.2.2`; fizyczne urządzenie wymaga w `EXPO_PUBLIC_API_URL` adresu IP komputera w sieci lokalnej.
 
 Panel administracyjny nie ma domyślnego hasła ani przewidywalnego konta. Po rejestracji użytkownika operator może nadać mu rolę z audytem operacji:
 
 ```powershell
-corepack pnpm@11.13.0 --filter @shellty/api admin:promote -- editor@example.com editor
+corepack pnpm@11.29.1 --filter @shellty/api admin:promote -- editor@example.com editor
 ```
 
-Pełna brama jakości: `corepack pnpm@11.13.0 check`. Dostępne są też analogiczne polecenia `format:check`, `lint`, `typecheck`, `test`, `build` i `test:e2e`.
+Pełna brama jakości: `corepack pnpm@11.29.1 check`. Dostępne są też analogiczne polecenia `format:check`, `lint`, `typecheck`, `test`, `build` i `test:e2e`.
 
 ## Zasady pracy
 

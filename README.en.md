@@ -110,32 +110,32 @@ Migrations and the seed belong to the API application under `apps/api/prisma`.
 
 ## Running the project
 
-Node.js `24.12.0`, pnpm `11.13.0` (through Corepack), and Docker are required. First run in PowerShell:
+Node.js `24.12.0`, pnpm `11.29.1` (through Corepack), and Docker are required. First run in PowerShell:
 
 ```powershell
-corepack pnpm@11.13.0 --version
+corepack pnpm@11.29.1 --version
 Copy-Item .env.example .env
 Copy-Item apps/api/.env.example apps/api/.env
 Copy-Item apps/admin/.env.example apps/admin/.env.local
 Copy-Item apps/mobile/.env.example apps/mobile/.env
-corepack pnpm@11.13.0 install --frozen-lockfile
-corepack pnpm@11.13.0 db:up
-corepack pnpm@11.13.0 db:migrate:deploy
-corepack pnpm@11.13.0 db:seed
-corepack pnpm@11.13.0 dev
+corepack pnpm@11.29.1 install --frozen-lockfile
+corepack pnpm@11.29.1 db:up
+corepack pnpm@11.29.1 db:migrate:deploy
+corepack pnpm@11.29.1 db:seed
+corepack pnpm@11.29.1 dev
 ```
 
 `db:seed` publishes demonstration content only and runs only with `APP_ENV=development` or `APP_ENV=test`. Staging and production content requires separate language review and publication through the editorial workflow.
 
-The API runs at `http://localhost:3001/v1` and admin at `http://localhost:3002`. Start Expo separately with `corepack pnpm@11.13.0 dev:mobile`. Android emulators use `10.0.2.2` by default; a physical device needs the computer's LAN IP in `EXPO_PUBLIC_API_URL`.
+The API runs at `http://localhost:3001/v1` and admin at `http://localhost:3002`. Start Expo separately with `corepack pnpm@11.29.1 dev:mobile`. Android emulators use `10.0.2.2` by default; a physical device needs the computer's LAN IP in `EXPO_PUBLIC_API_URL`.
 
 The admin panel has no default password or predictable account. After a user registers, an operator can grant an audited staff role:
 
 ```powershell
-corepack pnpm@11.13.0 --filter @shellty/api admin:promote -- editor@example.com editor
+corepack pnpm@11.29.1 --filter @shellty/api admin:promote -- editor@example.com editor
 ```
 
-Run the entire quality gate with `corepack pnpm@11.13.0 check`. Equivalent individual commands include `format:check`, `lint`, `typecheck`, `test`, `build`, and `test:e2e`.
+Run the entire quality gate with `corepack pnpm@11.29.1 check`. Equivalent individual commands include `format:check`, `lint`, `typecheck`, `test`, `build`, and `test:e2e`.
 
 ## Development rules
 

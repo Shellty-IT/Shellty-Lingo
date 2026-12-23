@@ -15,7 +15,7 @@
     "@sentry/nextjs": "10.75.2",
     "@shellty/api-contracts": "workspace:*",
     "@shellty/i18n": "workspace:*",
-    "next": "16.4.1",
+    "next": "16.4.6",
     "react": "19.2.3",
     "react-dom": "19.2.3"
   },
